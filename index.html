@@ -88,10 +88,26 @@ button{border-radius:12px;background:#f1f5f9;font-size:14px}
 #splash.play h1{opacity:1;animation:fade 1s 1.8s both}
 #enter{position:absolute;bottom:12%;background:#0f172a;color:#fff;border-radius:30px;padding:14px 34px}
 #splash.play #enter{display:none}
+:root{--ink:#1f2430;--accent:#4f46e5}
+#splash{background:#faf9f6}
+#splash img,#splash.play img{width:104px;border-radius:26px;opacity:1;box-shadow:0 18px 40px #1f243024;animation:settle 1.4s cubic-bezier(.16,1,.3,1) both}
+#splash h1,#splash.play h1{margin-top:28px;font-size:30px;font-weight:300;opacity:1;color:var(--ink);animation:reveal 1.3s .7s cubic-bezier(.16,1,.3,1) both}
+#splash h1 span{font-weight:600;color:var(--ink)}
+#splash p{margin:8px 0 0;font-size:13px;color:#9a968d;letter-spacing:.4px;animation:fade 1s 1.3s both}
+@keyframes settle{from{opacity:0;transform:scale(.6) rotate(-180deg);filter:blur(8px)}}
+@keyframes reveal{from{opacity:0;letter-spacing:12px;filter:blur(6px)}}
+#splash.gone{transform:scale(1.06)}
+#splash{transition:opacity .9s,visibility .9s,transform .9s}
+#banner{background:var(--ink)}
+#go,#start{background:var(--accent)}
+#start.exit{background:#e5484d}
+#chips button{background:#f6f5f2;color:var(--ink)}
+.name{background:#ffffffe8;border:1px solid #1f24300f;box-shadow:0 1px 4px #1f243014;font-size:10.5px}
+.me.dot{background:var(--accent)}
 </style>
 </head>
 <body>
-<div id="splash"><img src="icon-512.png" alt=""><h1>Nirma<span>Way</span></h1><button id="enter">Tap to start</button></div>
+<div id="splash"><img src="icon-512.png" alt=""><h1>Nirma<span>Way</span></h1><p>Find your way on campus</p></div>
 <div id="map"></div>
 <div class="p" id="top"><img src="icon-192.png" alt=""><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
 <div class="p off" id="banner" role="status"></div>
@@ -113,11 +129,11 @@ const set = c => ({type: 'FeatureCollection', features: c});
 
 const map = new maplibregl.Map({container: 'map', center: [72.544, 23.128], zoom: 16.5, pitch: 0, maxPitch: 78,
   attributionControl: {customAttribution: '© OpenStreetMap contributors'},
-  style: {version: 8, sources: {}, sky: {'sky-color': '#9ecbff', 'horizon-color': '#eef5ff', 'sky-horizon-blend': .7}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#e3efdc'}}]}});
+  style: {version: 8, sources: {}, sky: {'sky-color': '#bcd4f6', 'horizon-color': '#faf9f6', 'sky-horizon-blend': .7}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#f3f1eb'}}]}});
 
 const arrow = document.createElement('div');
 arrow.className = 'me dot';
-arrow.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#1a56ff"><path d="M12 2 20 21 12 17 4 21Z"/></svg>';
+arrow.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#4f46e5"><path d="M12 2 20 21 12 17 4 21Z"/></svg>';
 const me = new maplibregl.Marker({element: arrow, rotationAlignment: 'map', pitchAlignment: 'map'});
 
 const nodes = {}, buildings = [];
@@ -153,6 +169,7 @@ map.on('load', async () => {
       const [h, dot] = /hostel/i.test(n) ? [19, '#8e5bd9'] : /canteen|mess/i.test(n) ? [6, '#f26522'] : /health/i.test(n) ? [7, '#d93025']
         : /gym/i.test(n) ? [9, '#188038'] : /workshop|k-block/i.test(n) ? [9, '#5f6b7a'] : /new building/i.test(n) ? [22, '#1967d2'] : [15, '#1967d2'];
       f.properties.h = h;
+      f.properties.tint = {'#8e5bd9': '#d9cdea', '#f26522': '#f6d3bd', '#d93025': '#f2c6c2', '#188038': '#c7ddc4', '#5f6b7a': '#d3d6da'}[dot] || '#cbd5ea';
       blocks.push(f);
       buildings.push({name: f.properties.name, at: c, f});
       $('places').append(new Option(f.properties.name));
@@ -175,16 +192,16 @@ map.on('load', async () => {
   const draw = (id, source, type, paint) => map.addLayer({id, source, type, paint, ...(type === 'line' && {layout: {'line-cap': 'round', 'line-join': 'round'}})});
   add('campus', {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [edge]}});
   add('paths', set(paths)); add('blocks', set(blocks)); add('route', set([]));
-  draw('ground', 'campus', 'fill', {'fill-color': '#e3efdc'});
+  draw('ground', 'campus', 'fill', {'fill-color': '#f3f1eb'});
   const width = (a, b) => ['interpolate', ['exponential', 2], ['zoom'], 15, a, 20, b];
-  draw('edges', 'paths', 'line', {'line-color': '#b7bec8', 'line-width': width(4, 32)});
+  draw('edges', 'paths', 'line', {'line-color': '#ded9ce', 'line-width': width(4, 32)});
   draw('roads', 'paths', 'line', {'line-color': '#ffffff', 'line-width': width(2.5, 26)});
-  draw('routeEdge', 'route', 'line', {'line-color': '#0b4aa8', 'line-width': 13});
-  draw('route', 'route', 'line', {'line-color': '#4c9bff', 'line-width': 8});
+  draw('routeEdge', 'route', 'line', {'line-color': '#3730a3', 'line-width': 13});
+  draw('route', 'route', 'line', {'line-color': '#6d68f5', 'line-width': 8});
   const h = ['get', 'h'];
   draw('footing', 'blocks', 'line', {'line-color': '#17233c', 'line-width': 7, 'line-blur': 8, 'line-opacity': .22});
-  draw('blocks', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#f3efe8', 'fill-extrusion-height': h, 'fill-extrusion-vertical-gradient': true});
-  draw('roofs', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#c9d3e3', 'fill-extrusion-base': h, 'fill-extrusion-height': ['+', h, 1.2]});
+  draw('blocks', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#e9e4da', 'fill-extrusion-height': h, 'fill-extrusion-vertical-gradient': true});
+  draw('roofs', 'blocks', 'fill-extrusion', {'fill-extrusion-color': ['get', 'tint'], 'fill-extrusion-base': h, 'fill-extrusion-height': ['+', h, 1.2]});
   map.setLight({anchor: 'viewport', color: '#fff7ea', intensity: .35, position: [1.4, 210, 35]});
 
   const all = box(campus);
@@ -398,37 +415,33 @@ requestAnimationFrame(frame);
 document.addEventListener('visibilitychange', () => {
   if (nav && !document.hidden) navigator.wakeLock?.request('screen').catch(() => {});
 });
-// Intro: one tap unlocks sound, then logo, name, swoosh and map
-function swoosh(audio) {
-  const length = .9, buffer = audio.createBuffer(1, audio.sampleRate * length, audio.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain(), t = audio.currentTime;
-  source.buffer = buffer;
-  filter.type = 'bandpass'; filter.Q.value = 1.2;
-  filter.frequency.setValueAtTime(250, t); filter.frequency.exponentialRampToValueAtTime(3500, t + length);
-  gain.gain.setValueAtTime(.001, t); gain.gain.exponentialRampToValueAtTime(.5, t + .45); gain.gain.exponentialRampToValueAtTime(.001, t + length);
-  source.connect(filter).connect(gain).connect(audio.destination);
-  source.start();
+// Intro runs by itself. The swoosh plays only where the phone allows sound without a tap
+function swoosh() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  const audio = new Audio();
+  audio.resume().then(() => {
+    const length = 1.2, buffer = audio.createBuffer(1, audio.sampleRate * length, audio.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain(), t = audio.currentTime;
+    source.buffer = buffer;
+    filter.type = 'lowpass'; filter.Q.value = .5;
+    filter.frequency.setValueAtTime(300, t); filter.frequency.exponentialRampToValueAtTime(1800, t + .6); filter.frequency.exponentialRampToValueAtTime(400, t + length);
+    gain.gain.setValueAtTime(.0001, t); gain.gain.exponentialRampToValueAtTime(.12, t + .55); gain.gain.exponentialRampToValueAtTime(.0001, t + length);
+    source.connect(filter).connect(gain).connect(audio.destination);
+    if (audio.state === 'running' && !$('splash').dataset.late) source.start();
+  });
+  // if sound was blocked, don't let it play later at a random tap
+  setTimeout(() => $('splash').dataset.late = '1', 400);
 }
-function voice(words, volume) {
-  if (!window.speechSynthesis) return;
-  const u = new SpeechSynthesisUtterance(words);
-  u.lang = 'en-IN'; u.volume = volume; u.rate = .9;
-  speechSynthesis.speak(u);
+function reveal() {
+  if (!ready) return setTimeout(reveal, 200);
+  swoosh();
+  $('splash').classList.add('gone');
+  map.easeTo({pitch: 45, duration: 2200});
 }
-$('enter').onclick = () => {
-  const Audio = window.AudioContext || window.webkitAudioContext, audio = Audio && new Audio();
-  audio?.resume();
-  voice(' ', 0);
-  $('splash').classList.add('play');
-  setTimeout(() => voice('Nirma Way', 1), 1900);
-  setTimeout(() => {
-    if (audio) swoosh(audio);
-    $('splash').classList.add('gone');
-    if (ready) map.easeTo({pitch: 45, duration: 2000});
-  }, 3600);
-};
+setTimeout(reveal, 2600);
 navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 let ready = false, campusBox = null, spin = false, origin = null;
@@ -453,8 +466,8 @@ $('gps').onclick = () => {
 };
 function paint(name) {
   const pick = (on, off) => ['case', ['==', ['get', 'name'], name], on, off];
-  map.setPaintProperty('blocks', 'fill-extrusion-color', pick('#4285f4', '#f3efe8'));
-  map.setPaintProperty('roofs', 'fill-extrusion-color', pick('#1967d2', '#c9d3e3'));
+  map.setPaintProperty('blocks', 'fill-extrusion-color', pick('#8b86f7', '#e9e4da'));
+  map.setPaintProperty('roofs', 'fill-extrusion-color', pick('#4f46e5', ['get', 'tint']));
 }
 function select(name) {
   const b = buildings.find(x => x.name === name);
