@@ -44,7 +44,11 @@ const point = k => k.split(',').map(Number);
 const dist = (a, b) => map.distance(point(a), point(b));
 
 fetch('campus.geojson', {cache: 'no-cache'}).then(r => r.json()).then(data => {
-  const campus = data.features.find(f => f.properties.amenity === 'university' && f.geometry.type !== 'Point');
+  // The campus outline is the largest shape named Nirma University
+  const size = f => L.geoJSON(f).getBounds(), extent = b => (b.getEast() - b.getWest()) * (b.getNorth() - b.getSouth());
+  const campus = data.features
+    .filter(f => /nirma university/i.test(f.properties.name || '') && !f.properties.highway && f.geometry.type !== 'Point')
+    .sort((a, b) => extent(size(b)) - extent(size(a)))[0];
   if (campus) {
     const g = campus.geometry, edge = g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates[0][0] : g.coordinates;
     const shape = edge.map(([x, y]) => [y, x]), area = L.latLngBounds(shape);
