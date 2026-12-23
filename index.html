@@ -13,7 +13,7 @@ html,body,#map{height:100%;margin:0;font:16px system-ui,sans-serif}
 #dest{box-sizing:border-box;width:100%;border:0;background:none;padding:14px 18px;font-size:16px}
 #card{bottom:24px;padding:14px 18px}
 #status{margin:0 0 10px}
-button{border:0;border-radius:20px;padding:10px 16px;margin-right:8px;background:#1a73e8;color:#fff;font-size:15px}
+button{margin-bottom:6px;border:0;border-radius:20px;padding:10px 16px;margin-right:8px;background:#1a73e8;color:#fff;font-size:15px}
 .leaflet-bottom{bottom:130px}
 .label{background:none;border:0;box-shadow:none;font-weight:600}
 </style>
@@ -21,7 +21,7 @@ button{border:0;border-radius:20px;padding:10px 16px;margin-right:8px;background
 <body>
 <div id="map"></div>
 <div class="box" id="search"><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
-<div class="box" id="card"><p id="status" role="status">Finding you…</p><button id="locate">My location</button><button id="clear">Clear route</button></div>
+<div class="box" id="card"><p id="status" role="status">Finding you…</p><button id="start">Start</button><button id="mode">Walk</button><button id="locate">My location</button><button id="clear">Clear route</button></div>
 <script>
 const map = L.map('map', {zoomControl: false}).setView([23.128, 72.544], 17);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -29,7 +29,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
 
 const buildings = [], nodes = {}, dest = document.getElementById('dest'), places = document.getElementById('places');
 const status = document.getElementById('status');
-let me = null, dot = null, route = null, testing = false, target = null, follow = true;
+let me = null, dot = null, route = null, testing = false, target = null, follow = true, navigating = false, vehicle = false, spoken = '';
 
 const key = ([lng, lat]) => lat.toFixed(6) + ',' + lng.toFixed(6);
 const point = k => k.split(',').map(Number);
@@ -120,10 +120,39 @@ function update() {
       const full = [me, ...path, target.at];
       const metres = full.slice(1).reduce((s, k, i) => s + dist(full[i], k), 0);
       route = L.polyline(full.map(point), {color: '#d6336c', weight: 6}).addTo(map);
-      text += '. ' + target.name + ': ' + Math.round(metres) + ' m, about ' + Math.ceil(metres / 75) + ' min walk';
+      target.name + ': ' + (metres / 1000).toFixed(2) + ' km, about ' + Math.max(1, Math.ceil(metres / (vehicle ? 250 : 75))) + (vehicle ? ' min by vehicle' : ' min walk');
+      if (navigating) text = guide(full, metres) + '. ' + text.slice(text.indexOf(target.name)); + ': ' + Math.round(metres) + ' m, about ' + Math.ceil(metres / 75) + ' min walk';
     } else text += '. No connected path to there yet';
   }
   status.textContent = text;
+}
+
+function bearing(a, b) {
+  const [y1, x1] = point(a), [y2, x2] = point(b);
+  return Math.atan2((x2 - x1) * Math.cos(y1 * Math.PI / 180), y2 - y1) * 180 / Math.PI;
+}
+
+function say(words) {
+  if (words === spoken) return;
+  spoken = words;
+  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(words));
+}
+
+function guide(path, total) {
+  if (total < 25) { navigating = false; say('You have arrived'); return 'You have arrived'; }
+  let along = dist(path[0], path[1]);
+  for (let i = 2; i < path.length - 2; i++) {
+    along += dist(path[i-1], path[i]);
+    const turn = (bearing(path[i], path[i+2]) - bearing(path[i-2], path[i]) + 540) % 360 - 180;
+    if (Math.abs(turn) > 50) {
+      const side = turn > 0 ? 'right' : 'left';
+      if (along < 40) { say('Turn ' + side); return 'Turn ' + side + ' now'; }
+      say('Continue straight');
+      return 'In ' + Math.round(along / 10) * 10 + ' m, turn ' + side;
+    }
+  }
+  say('Continue to your destination');
+  return 'Continue to your destination';
 }
 
 function setMe(lat, lng) {
@@ -153,7 +182,20 @@ document.getElementById('locate').onclick = () => {
   navigator.geolocation.getCurrentPosition(p => setMe(p.coords.latitude, p.coords.longitude),
     () => status.textContent = 'Location is off. Allow it in your browser.');
 };
+document.getElementById('start').onclick = () => {
+  if (!target) { status.textContent = 'Search for a place first.'; return; }
+  navigating = true; follow = true; spoken = '';
+  say('Starting navigation');
+  if (me) { map.setView(point(me), 19); update(); }
+  navigator.wakeLock?.request('screen').catch(() => {});
+};
+document.getElementById('mode').onclick = e => {
+  vehicle = !vehicle;
+  e.target.textContent = vehicle ? 'Vehicle' : 'Walk';
+  update();
+};
 document.getElementById('clear').onclick = () => {
+  navigating = false;
   target = null; dest.value = '';
   if (route) route.remove();
   route = null;
