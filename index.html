@@ -16,6 +16,14 @@ html,body,#map{height:100%;margin:0;font:16px system-ui,sans-serif}
 button{margin-bottom:6px;border:0;border-radius:20px;padding:10px 16px;margin-right:8px;background:#1a73e8;color:#fff;font-size:15px}
 .leaflet-bottom{bottom:130px}
 .label{background:none;border:0;box-shadow:none;font-weight:600}
+.me{background:#1a73e8;border:3px solid #fff;border-radius:50%;box-shadow:0 0 6px #0006;animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #1a73e8aa}100%{box-shadow:0 0 0 22px #1a73e800}}
+.flow{stroke-dasharray:1 16;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-17}}
+.box{animation:in .4s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(20px)}}
+button{transition:transform .15s}button:active{transform:scale(.93)}
+@media (prefers-reduced-motion:reduce){.me,.flow,.box{animation:none}}
 </style>
 </head>
 <body>
@@ -35,7 +43,29 @@ const key = ([lng, lat]) => lat.toFixed(6) + ',' + lng.toFixed(6);
 const point = k => k.split(',').map(Number);
 const dist = (a, b) => map.distance(point(a), point(b));
 
-fetch('campus.geojson').then(r => r.json()).then(data => {
+fetch('campus.geojson', {cache: 'no-cache'}).then(r => r.json()).then(data => {
+  const campus = data.features.find(f => f.properties.amenity === 'university' && f.geometry.type !== 'Point');
+  if (campus) {
+    const g = campus.geometry, edge = g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates[0][0] : g.coordinates;
+    const shape = edge.map(([x, y]) => [y, x]), area = L.latLngBounds(shape);
+    L.polygon([[[-85, -180], [85, -180], [85, 180], [-85, 180]], shape],
+      {color: '#1a73e8', weight: 2, fillColor: '#e8eaed', fillOpacity: 1, interactive: false,
+       renderer: L.svg({padding: 2})}).addTo(map);
+    map.setMaxBounds(area.pad(0.1));
+    map.options.maxBoundsViscosity = 1;
+    map.setMinZoom(map.getBoundsZoom(area));
+    map.fitBounds(area);
+    follow = false;
+    const within = ([x, y]) => inside([y, x], edge);
+    data.features = data.features.flatMap(f => {
+      const g = f.geometry;
+      if (f === campus) return [];
+      if (g.type !== 'LineString') return [f];
+      const parts = [[]];
+      g.coordinates.forEach(c => within(c) ? parts.at(-1).push(c) : parts.push([]));
+      return parts.filter(p => p.length > 1).map(p => ({...f, geometry: {type: 'LineString', coordinates: p}}));
+    });
+  } else alert('Campus boundary is missing from campus.geojson');
   L.geoJSON(data, {filter: f => f.geometry.type !== 'Point', style: f => f.geometry.type === 'LineString' ? {color: '#9aa0a6', weight: 2} : {color: '#1a73e8', weight: 1}}).addTo(map);
   for (const f of data.features) {
     const g = f.geometry;
@@ -114,14 +144,19 @@ function update() {
   const here = buildings.find(b => inside(point(me), b.ring));
   let text = here ? 'You are in ' + here.name : 'You are outside';
   if (route) route.remove();
+  route = null;
   if (target && Object.keys(nodes).length) {
     const path = shortest(nearest(me), nearest(target.at));
     if (path) {
-      const full = [me, ...path, target.at];
+      const full = [me, ...path];
       const metres = full.slice(1).reduce((s, k, i) => s + dist(full[i], k), 0);
-      route = L.polyline(full.map(point), {color: '#d6336c', weight: 6}).addTo(map);
-      target.name + ': ' + (metres / 1000).toFixed(2) + ' km, about ' + Math.max(1, Math.ceil(metres / (vehicle ? 250 : 75))) + (vehicle ? ' min by vehicle' : ' min walk');
-      if (navigating) text = guide(full, metres) + '. ' + text.slice(text.indexOf(target.name)); + ': ' + Math.round(metres) + ' m, about ' + Math.ceil(metres / 75) + ' min walk';
+      const line = full.map(point);
+      route = L.featureGroup([
+        L.polyline(line, {color: '#1a73e8', weight: 9, interactive: false}),
+        L.polyline(line, {color: '#fff', weight: 4, className: 'flow', interactive: false})
+      ]).addTo(map);
+      const info = target.name + ': ' + (metres / 1000).toFixed(2) + ' km, about ' + Math.max(1, Math.ceil(metres / (vehicle ? 250 : 75))) + (vehicle ? ' min by vehicle' : ' min walk');
+      text = (navigating ? guide(full, metres) : text) + '. ' + info;
     } else text += '. No connected path to there yet';
   }
   status.textContent = text;
@@ -157,14 +192,19 @@ function guide(path, total) {
 
 function setMe(lat, lng) {
   me = key([lng, lat]);
-  if (!dot) dot = L.circleMarker([lat, lng], {radius: 8, fillOpacity: 1}).addTo(map);
+  if (!dot) dot = L.marker([lat, lng], {icon: L.divIcon({className: 'me', iconSize: [18, 18]})}).addTo(map);
   dot.setLatLng([lat, lng]);
-  if (follow) map.panTo([lat, lng]);
+  if (follow && !map._animatingZoom && map.getBounds().pad(1).contains([lat, lng])) map.panTo([lat, lng]);
   update();
 }
 
 navigator.geolocation.watchPosition(
-  p => { if (!testing) setMe(p.coords.latitude, p.coords.longitude); },
+  p => {
+    if (testing) return;
+    const {latitude, longitude, accuracy} = p.coords;
+    if (accuracy > 50) { status.textContent = 'Weak location (within ' + Math.round(accuracy) + ' m). Move into the open.'; return; }
+    setMe(latitude, longitude);
+  },
   () => status.textContent = 'Location is off. Tap the map to set your position.',
   {enableHighAccuracy: true});
 map.on('dragstart', () => follow = false);
@@ -174,8 +214,8 @@ dest.onchange = () => {
   follow = false;
   dest.blur();
   update();
-  if (route) map.fitBounds(route.getBounds(), {padding: [60, 140]});
-  else if (target) map.setView(point(target.at), 18);
+  if (route) map.flyToBounds(route.getBounds(), {padding: [60, 140]});
+  else if (target) map.flyTo(point(target.at), 18);
 };
 document.getElementById('locate').onclick = () => {
   testing = false; follow = true;
@@ -186,7 +226,7 @@ document.getElementById('start').onclick = () => {
   if (!target) { status.textContent = 'Search for a place first.'; return; }
   navigating = true; follow = true; spoken = '';
   say('Starting navigation');
-  if (me) { map.setView(point(me), 19); update(); }
+  if (me) { map.flyTo(point(me), 19); update(); }
   navigator.wakeLock?.request('screen').catch(() => {});
 };
 document.getElementById('mode').onclick = e => {
