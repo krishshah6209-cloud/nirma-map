@@ -52,7 +52,7 @@ arrow.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#1a56ff
 const me = new maplibregl.Marker({element: arrow, rotationAlignment: 'map', pitchAlignment: 'map'});
 
 const nodes = {}, buildings = [];
-let pos, goal, shown, heading = 0, target, route = [], nav = false, follow = false, testing = false, vehicle = false, sound = true, demo = false, spoken = '';
+let pos, goal, shown, heading = 0, target, route = [], nav = false, follow = false, testing = false, vehicle = false, sound = true, real = null, spoken = '';
 
 map.on('load', async () => {
   let data;
@@ -107,6 +107,7 @@ map.on('load', async () => {
 
   navigator.geolocation.watchPosition(p => {
     const c = [p.coords.longitude, p.coords.latitude];
+    real = p.coords.accuracy <= 50 && inside(c, edge) ? c : null;
     if (testing) return;
     if (p.coords.accuracy > 50) $('info').textContent = 'Weak location signal. Move into the open.';
     else if (!inside(c, edge)) $('info').textContent = 'You are outside Nirma campus. Tap the map to preview.';
@@ -216,17 +217,6 @@ let last, turn = 0;
 function frame(now) {
   const dt = Math.min((now - (last || now)) / 1000, .1);
   last = now;
-  if (demo && route.length > 1) {
-    let step = (vehicle ? 12 : 6) * dt;
-    while (route.length > 1 && step >= dist(route[0], route[1])) { step -= dist(route[0], route[1]); route.shift(); }
-    if (route.length > 1) {
-      const [a, b] = route, f = step / dist(a, b);
-      route[0] = [a[0] + (b[0]-a[0]) * f, a[1] + (b[1]-a[1]) * f];
-      heading = bearing(route[0], route[Math.min(2, route.length - 1)]);
-    }
-    pos = goal = route[0];
-    trip();
-  }
   if (shown && goal) {
     const k = 1 - Math.exp(-6 * dt);
     shown = [shown[0] + (goal[0]-shown[0]) * k, shown[1] + (goal[1]-shown[1]) * k];
@@ -239,19 +229,20 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 function stop() {
-  nav = follow = demo = false;
+  nav = follow = false;
   $('start').textContent = 'Start'; $('start').className = '';
   $('banner').classList.add('off'); $('top').classList.remove('off');
 }
 
 $('start').onclick = () => {
   if (nav) { stop(); map.easeTo({bearing: 0, pitch: 45, zoom: 17, padding: {top: 0}}); return; }
-  if (!target || !pos) { $('info').textContent = target ? 'Tap the map to set where you are.' : 'Search for a place first.'; return; }
-  nav = follow = true; demo = testing; spoken = '';
+  if (!target) { $('info').textContent = 'Search for a place first.'; return; }
+  if (!real) { $('info').textContent = 'Start works only with your real location inside Nirma campus.'; return; }
+  testing = false; nav = follow = true; spoken = '';
   $('start').textContent = 'Exit'; $('start').className = 'exit';
   $('banner').classList.remove('off'); $('top').classList.add('off');
   say('Starting navigation');
-  plan();
+  move(real);
   navigator.wakeLock?.request('screen').catch(() => {});
 };
 $('dest').onchange = () => {
@@ -266,7 +257,7 @@ $('dest').onchange = () => {
 $('mode').onclick = () => { vehicle = !vehicle; $('mode').textContent = vehicle ? 'Vehicle' : 'Walk'; if (route.length) trip(); };
 $('mute').onclick = () => { sound = !sound; $('mute').textContent = sound ? 'Sound on' : 'Sound off'; if (!sound) window.speechSynthesis?.cancel(); };
 $('locate').onclick = () => {
-  if (testing) { testing = demo = false; }
+  if (testing && real) { testing = false; move(real); }
   if (nav) follow = true;
   else if (shown) map.easeTo({center: shown, zoom: 18, pitch: 55});
 };
