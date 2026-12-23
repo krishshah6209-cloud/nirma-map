@@ -56,12 +56,26 @@ button:active{transform:scale(.92)}
 @keyframes halo{0%{box-shadow:0 0 0 0 #1a73e880}100%{box-shadow:0 0 0 26px #1a73e800}}
 #gpsinfo{position:absolute;left:12px;top:-44px;background:#fff;border-radius:20px;padding:6px 12px;font-size:12px;box-shadow:0 2px 8px #0003}
 #gpsinfo:empty{display:none}
+:root{--ink:#17233c;--blue:#1967d2}
+html,body,.p,button,input{font-family:Inter,Roboto,system-ui,sans-serif;color:var(--ink)}
+#banner,#go,#start,#splash{color:#fff}
+.p{box-shadow:0 1px 3px #17233c1f,0 8px 28px #17233c26}
+#top{display:flex;align-items:center;padding-left:14px}
+#top img{width:30px;height:30px;border-radius:8px}
+#sheet{border-radius:24px 24px 0 0;padding-top:22px}
+#sheet::before{content:"";position:absolute;top:8px;left:calc(50% - 20px);width:40px;height:4px;border-radius:2px;background:#d5d9e0}
+#time{font-weight:700;letter-spacing:-.3px}
+button{font-weight:600;background:#eef2f8;color:var(--ink)}
+#go,#start{background:var(--blue);color:#fff;box-shadow:0 4px 12px #1967d255}
+#chips button{width:128px;background:#fff;border:1px solid #e3e7ee;box-shadow:0 2px 6px #17233c14;text-align:left;line-height:1.3}
+.name{display:flex;align-items:center;gap:5px;max-width:150px;background:#fffffff0;border-radius:14px;padding:3px 9px 3px 5px;box-shadow:0 1px 5px #17233c33;text-shadow:none;color:var(--ink);white-space:nowrap}
+.name::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--dot,#1967d2)}
 </style>
 </head>
 <body>
 <div id="splash"><img src="icon-512.png" alt=""><h1>Nirma<span>Way</span></h1></div>
 <div id="map"></div>
-<div class="p" id="top"><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
+<div class="p" id="top"><img src="icon-192.png" alt=""><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
 <div class="p off" id="banner" role="status"></div>
 <div class="p" id="sheet" data-state="home">
 <div id="time">Where are you now?</div>
@@ -117,6 +131,10 @@ map.on('load', async () => {
     } else if (/Polygon/.test(g.type) && f.properties.name) {
       const c = box(f).getCenter().toArray();
       if (!inside(c, edge)) continue;
+      const n = f.properties.name;
+      const [h, dot] = /hostel/i.test(n) ? [19, '#8e5bd9'] : /canteen|mess/i.test(n) ? [6, '#f26522'] : /health/i.test(n) ? [7, '#d93025']
+        : /gym/i.test(n) ? [9, '#188038'] : /workshop|k-block/i.test(n) ? [9, '#5f6b7a'] : /new building/i.test(n) ? [22, '#1967d2'] : [15, '#1967d2'];
+      f.properties.h = h;
       blocks.push(f);
       buildings.push({name: f.properties.name, at: c, f});
       $('places').append(new Option(f.properties.name));
@@ -127,6 +145,7 @@ map.on('load', async () => {
       $('chips').append(chip);
       const label = document.createElement('div');
       label.className = 'name'; const full = f.properties.name, part = (full.match(/\(([^)]*)\)/) || [])[1];
+      label.style.setProperty('--dot', dot);
       label.textContent = /Institute of Technology/i.test(full) && part ? part : full.replace(/\(.*?\)/g, '').replace('Institute of ', '').replace(', Nirma', '').trim();
       new maplibregl.Marker({element: label}).setLngLat(c).addTo(map);
     }
@@ -137,12 +156,17 @@ map.on('load', async () => {
   const draw = (id, source, type, paint) => map.addLayer({id, source, type, paint, ...(type === 'line' && {layout: {'line-cap': 'round', 'line-join': 'round'}})});
   add('campus', {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [edge]}});
   add('paths', set(paths)); add('blocks', set(blocks)); add('route', set([]));
-  draw('ground', 'campus', 'fill', {'fill-color': '#d9ead3', 'fill-outline-color': '#81a878'});
+  draw('ground', 'campus', 'fill', {'fill-color': '#e3efdc', 'fill-outline-color': '#9dbb91'});
   const width = (a, b) => ['interpolate', ['exponential', 2], ['zoom'], 15, a, 20, b];
   draw('edges', 'paths', 'line', {'line-color': '#b7bec8', 'line-width': width(4, 32)});
   draw('roads', 'paths', 'line', {'line-color': '#ffffff', 'line-width': width(2.5, 26)});
-  draw('route', 'route', 'line', {'line-color': '#1a73e8', 'line-width': 8});
-  draw('blocks', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#efe6d8', 'fill-extrusion-height': 12, 'fill-extrusion-opacity': 1});
+  draw('routeEdge', 'route', 'line', {'line-color': '#0b4aa8', 'line-width': 13});
+  draw('route', 'route', 'line', {'line-color': '#4c9bff', 'line-width': 8});
+  const h = ['get', 'h'];
+  draw('footing', 'blocks', 'line', {'line-color': '#17233c', 'line-width': 7, 'line-blur': 8, 'line-opacity': .22});
+  draw('blocks', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#f3efe8', 'fill-extrusion-height': h, 'fill-extrusion-vertical-gradient': true});
+  draw('roofs', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#c9d3e3', 'fill-extrusion-base': h, 'fill-extrusion-height': ['+', h, 1.2]});
+  map.setLight({anchor: 'viewport', color: '#fff7ea', intensity: .35, position: [1.4, 210, 35]});
 
   const all = box(campus);
   map.fitBounds(all, {padding: {top: 80, bottom: 190, left: 10, right: 10}, duration: 0});
@@ -371,7 +395,9 @@ $('gps').onclick = () => {
   setOrigin(real, b ? 'in ' + b.name : 'on a road near ' + near(real));
 };
 function paint(name) {
-  map.setPaintProperty('blocks', 'fill-extrusion-color', ['case', ['==', ['get', 'name'], name], '#1a73e8', '#efe6d8']);
+  const pick = (on, off) => ['case', ['==', ['get', 'name'], name], on, off];
+  map.setPaintProperty('blocks', 'fill-extrusion-color', pick('#4285f4', '#f3efe8'));
+  map.setPaintProperty('roofs', 'fill-extrusion-color', pick('#1967d2', '#c9d3e3'));
 }
 function select(name) {
   const b = buildings.find(x => x.name === name);
