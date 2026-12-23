@@ -22,16 +22,23 @@ button:active{transform:scale(.92)}
 #start.exit{background:#c5221f}
 .name{font-size:12px;font-weight:600;text-shadow:0 0 3px #fff,0 0 3px #fff;max-width:110px;text-align:center;pointer-events:none}
 .me{width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0006;display:grid;place-items:center}
+.p{font-family:Roboto,system-ui,sans-serif}
+#top{border-radius:28px}
+#sheet{left:0;right:0;bottom:0;border-radius:20px 20px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+#time{color:#202124;font-size:20px}
+.idle #start,.idle #mode,.idle #mute{display:none}
+#locate{position:absolute;right:12px;top:-56px;margin:0;background:#fff;box-shadow:0 2px 8px #0004}
+.name{color:#3c4043;font-size:11px;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div class="p" id="top"><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
 <div class="p off" id="banner" role="status"></div>
-<div class="p" id="sheet">
+<div class="p idle" id="sheet">
 <div id="time">Nirma University</div>
 <div id="info">Search for a place, or tap the map to set where you are.</div>
-<button id="start">Start</button><button id="mode">Walk</button><button id="locate">Re-centre</button><button id="mute">Sound on</button>
+<button id="start">Start</button><button id="mode">Walk</button><button id="locate">◎ My location</button><button id="mute">Sound on</button>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -42,9 +49,9 @@ const bearing = (a, b) => Math.atan2((b[0]-a[0]) * .92, b[1]-a[1]) * 180 / Math.
 const line = c => ({type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: c}});
 const set = c => ({type: 'FeatureCollection', features: c});
 
-const map = new maplibregl.Map({container: 'map', center: [72.544, 23.128], zoom: 16.5, pitch: 45, maxPitch: 70,
+const map = new maplibregl.Map({container: 'map', center: [72.544, 23.128], zoom: 16.5, pitch: 0, maxPitch: 70,
   attributionControl: {customAttribution: '© OpenStreetMap contributors'},
-  style: {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#dfe1e5'}}]}});
+  style: {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#e8eaed'}}]}});
 
 const arrow = document.createElement('div');
 arrow.className = 'me';
@@ -84,7 +91,8 @@ map.on('load', async () => {
       buildings.push({name: f.properties.name, at: c, f});
       $('places').append(new Option(f.properties.name));
       const label = document.createElement('div');
-      label.className = 'name'; label.textContent = f.properties.name;
+      label.className = 'name'; const full = f.properties.name, part = (full.match(/\(([^)]*)\)/) || [])[1];
+      label.textContent = /Institute of Technology/i.test(full) && part ? part : full.replace(/\(.*?\)/g, '').replace('Institute of ', '').replace(', Nirma', '').trim();
       new maplibregl.Marker({element: label}).setLngLat(c).addTo(map);
     }
   }
@@ -94,16 +102,20 @@ map.on('load', async () => {
   const draw = (id, source, type, paint) => map.addLayer({id, source, type, paint, ...(type === 'line' && {layout: {'line-cap': 'round', 'line-join': 'round'}})});
   add('campus', {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [edge]}});
   add('paths', set(paths)); add('blocks', set(blocks)); add('route', set([]));
-  draw('ground', 'campus', 'fill', {'fill-color': '#f4f3ee'});
-  draw('roads', 'paths', 'line', {'line-color': '#aab4c3', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 15, 2, 20, 26]});
-  draw('route', 'route', 'line', {'line-color': '#3311cc', 'line-width': 9});
-  draw('blocks', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#d5d8de', 'fill-extrusion-height': 10, 'fill-extrusion-opacity': .85});
+  draw('ground', 'campus', 'fill', {'fill-color': '#d9ead3', 'fill-outline-color': '#81a878'});
+  const width = (a, b) => ['interpolate', ['exponential', 2], ['zoom'], 15, a, 20, b];
+  draw('edges', 'paths', 'line', {'line-color': '#b7bec8', 'line-width': width(4, 32)});
+  draw('roads', 'paths', 'line', {'line-color': '#ffffff', 'line-width': width(2.5, 26)});
+  draw('route', 'route', 'line', {'line-color': '#1a73e8', 'line-width': 8});
+  draw('blocks', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#efe6d8', 'fill-extrusion-height': 8, 'fill-extrusion-opacity': 1});
 
   const all = box(campus);
-  map.fitBounds(all, {padding: 40, pitch: 45, duration: 1500});
+  map.fitBounds(all, {padding: {top: 80, bottom: 130, left: 10, right: 10}, duration: 0});
+  map.setMinZoom(map.getZoom() - .3);
+  declutter();
+  map.on('move', declutter);
   const w = all.getEast() - all.getWest(), h = all.getNorth() - all.getSouth();
   map.setMaxBounds([[all.getWest() - w, all.getSouth() - h], [all.getEast() + w, all.getNorth() + h]]);
-  map.setMinZoom(15);
 
   navigator.geolocation.watchPosition(p => {
     const c = [p.coords.longitude, p.coords.latitude];
@@ -114,6 +126,18 @@ map.on('load', async () => {
     else move(c);
   }, () => $('info').textContent = 'Location is off. Tap the map to set your position.', {enableHighAccuracy: true});
 });
+
+// Show a label only when it does not cover another one
+function declutter() {
+  const used = [];
+  for (const el of document.querySelectorAll('.name')) {
+    el.style.visibility = 'visible';
+    const r = el.getBoundingClientRect();
+    const hit = used.some(u => r.left < u.right && r.right > u.left && r.top < u.bottom && r.bottom > u.top);
+    if (hit) el.style.visibility = 'hidden';
+    else used.push(r);
+  }
+}
 
 function inside([x, y], ring) {
   let hit = false;
@@ -235,9 +259,9 @@ function stop() {
 }
 
 $('start').onclick = () => {
-  if (nav) { stop(); map.easeTo({bearing: 0, pitch: 45, zoom: 17, padding: {top: 0}}); return; }
+  if (nav) { stop(); map.easeTo({bearing: 0, pitch: 0, zoom: 17, padding: {top: 0}}); return; }
   if (!target) { $('info').textContent = 'Search for a place first.'; return; }
-  if (!real) { $('info').textContent = 'Start works only with your real location inside Nirma campus.'; return; }
+  if (!real) { $('info').textContent = 'This is a preview. Live navigation starts when your location is inside Nirma campus.'; return; }
   testing = false; nav = follow = true; spoken = '';
   $('start').textContent = 'Exit'; $('start').className = 'exit';
   $('banner').classList.remove('off'); $('top').classList.add('off');
@@ -249,8 +273,9 @@ $('dest').onchange = () => {
   target = buildings.find(b => b.name === $('dest').value);
   $('dest').blur();
   if (!target) return;
+  $('sheet').classList.remove('idle');
   follow = false;
-  map.flyTo({center: target.at, zoom: 17.8, pitch: 55, duration: 1800});
+  map.flyTo({center: target.at, zoom: 17.8, pitch: 0, duration: 1800});
   $('time').textContent = target.name;
   plan();
 };
@@ -259,7 +284,7 @@ $('mute').onclick = () => { sound = !sound; $('mute').textContent = sound ? 'Sou
 $('locate').onclick = () => {
   if (testing && real) { testing = false; move(real); }
   if (nav) follow = true;
-  else if (shown) map.easeTo({center: shown, zoom: 18, pitch: 55});
+  else if (shown) map.easeTo({center: shown, zoom: 18, pitch: 0});
 };
 map.on('dragstart', () => follow = false);
 map.on('click', e => { if (nav) return; testing = true; goal = null; shown = null; move(e.lngLat.toArray()); });
