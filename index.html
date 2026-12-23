@@ -44,6 +44,18 @@ button:active{transform:scale(.92)}
 @keyframes rise{from{opacity:0;transform:translateY(24px)}}
 #locate{position:absolute;right:12px;top:-56px;margin:0;background:#fff;box-shadow:0 2px 8px #0004}
 .name{color:#3c4043;font-size:11px;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff}
+#banner{display:flex;align-items:center;gap:16px;background:#00695c;font-weight:500}
+#banner b{font-size:40px;line-height:1}
+#banner.off{display:flex}
+.nav #mode,.nav #back{display:none!important}
+.nav #time{color:#188038;font-size:28px}
+#start.exit{float:right;padding:14px 22px}
+.me{transition:width .2s,height .2s}
+.me.dot{width:20px;height:20px;background:#1a73e8;border:3px solid #fff;animation:halo 2s infinite}
+.me.dot svg{display:none}
+@keyframes halo{0%{box-shadow:0 0 0 0 #1a73e880}100%{box-shadow:0 0 0 26px #1a73e800}}
+#gpsinfo{position:absolute;left:12px;top:-44px;background:#fff;border-radius:20px;padding:6px 12px;font-size:12px;box-shadow:0 2px 8px #0003}
+#gpsinfo:empty{display:none}
 </style>
 </head>
 <body>
@@ -56,7 +68,7 @@ button:active{transform:scale(.92)}
 <div id="info">Tap your building or road, or pick below.</div>
 <div id="chips"><button id="gps">📍 Use my location</button></div>
 <button id="go">Directions</button><button id="back">Back</button>
-<button id="start">Start</button><button id="mode">Walk</button><button id="locate">◎ My location</button><button id="mute">Sound on</button>
+<button id="start">Start</button><button id="mode">Walk</button><span id="gpsinfo"></span><button id="locate">◎ My location</button>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -72,7 +84,7 @@ const map = new maplibregl.Map({container: 'map', center: [72.544, 23.128], zoom
   style: {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#e8eaed'}}]}});
 
 const arrow = document.createElement('div');
-arrow.className = 'me';
+arrow.className = 'me dot';
 arrow.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#1a56ff"><path d="M12 2 20 21 12 17 4 21Z"/></svg>';
 const me = new maplibregl.Marker({element: arrow, rotationAlignment: 'map', pitchAlignment: 'map'});
 
@@ -143,8 +155,12 @@ map.on('load', async () => {
 
   navigator.geolocation.watchPosition(p => {
     const c = [p.coords.longitude, p.coords.latitude];
-    const acc = p.coords.accuracy, on = inside(c, edge);
-    real = acc <= 30 && on ? snap(c) : null;
+    const acc = p.coords.accuracy;
+    $('gpsinfo').textContent = 'GPS ±' + Math.round(acc) + ' m';
+    const smooth = acc <= 30 ? filterGps(c, acc, p.timestamp) : c;
+    if (!smooth) return;
+    const on = inside(smooth, edge);
+    real = acc <= 30 && on ? snap(smooth) : null;
     if (acc > 30) { $('info').textContent = 'Weak GPS (within ' + Math.round(acc) + ' m). Move into the open.'; return; }
     if (away) {
       // Off campus: apply your real movement to the chosen start point
@@ -155,9 +171,9 @@ map.on('load', async () => {
         if (inside(next, edge)) move(next);
       }
     } else if (on && !testing) {
-      if (!pos || dist(pos, real) > 3) move(real);
+      if (!pos || dist(pos, real) > 2) move(real);
     }
-  }, () => $('info').textContent = 'Location is off. Tap the map to set your position.', {enableHighAccuracy: true});
+  }, () => $('info').textContent = 'Location is off. Tap the map to set your position.', {enableHighAccuracy: true, maximumAge: 0});
 });
 
 // Show a label only when it does not cover another one
@@ -170,6 +186,22 @@ function declutter() {
     if (hit) el.style.visibility = 'hidden';
     else used.push(r);
   }
+}
+
+// Smooth out GPS noise: precise readings count more, impossible jumps are skipped
+let fix = null, spread = 0, seen = 0, skipped = 0;
+function filterGps(c, acc, time) {
+  const dt = Math.max((time - seen) / 1000, .1);
+  if (fix && dt < 10 && dist(fix, c) / dt > 25 && ++skipped < 3) return null;
+  if (!fix || dt >= 10 || skipped >= 3) { fix = c; spread = acc * acc; }
+  else {
+    spread += dt * (vehicle ? 60 : 20);
+    const k = spread / (spread + acc * acc);
+    fix = [fix[0] + (c[0] - fix[0]) * k, fix[1] + (c[1] - fix[1]) * k];
+    spread *= 1 - k;
+  }
+  seen = time; skipped = 0;
+  return fix;
 }
 
 // Keep GPS readings on the road when they are close to one
@@ -259,7 +291,7 @@ function guide(left) {
     text = icon + (along < 30 ? 'Turn ' + side : 'In ' + Math.round(along / 10) * 10 + ' m, turn ' + side);
     break;
   }
-  $('banner').textContent = text;
+  $('banner').innerHTML = '<b>' + text[0] + '</b><span>' + text.slice(2) + '</span>';
   say(words);
 }
 
@@ -320,11 +352,19 @@ function frame(now) {
     shown = [shown[0] + (goal[0]-shown[0]) * k, shown[1] + (goal[1]-shown[1]) * k];
     turn += ((heading - turn + 540) % 360 - 180) * k;
     me.setLngLat(shown).setRotation(turn);
-    if (follow) map.jumpTo({center: shown, bearing: turn, pitch: 60, zoom: 18.5, padding: {top: innerHeight * .35}});
+    arrow.classList.toggle('dot', !nav && !compass);
+    if (follow) {
+      const e = 1 - Math.exp(-4 * dt), mc = map.getCenter(), mix = (a, b) => a + (b - a) * e;
+      map.jumpTo({center: [mix(mc.lng, shown[0]), mix(mc.lat, shown[1])], bearing: map.getBearing() + ((turn - map.getBearing() + 540) % 360 - 180) * e,
+        pitch: mix(map.getPitch(), 62), zoom: mix(map.getZoom(), 18.6), padding: {top: innerHeight * .35, bottom: 0}});
+    }
   }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+document.addEventListener('visibilitychange', () => {
+  if (nav && !document.hidden) navigator.wakeLock?.request('screen').catch(() => {});
+});
 navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 let spin = false, origin = null;
@@ -388,6 +428,7 @@ map.on('touchstart', () => spin = false);
 
 function stop() {
   nav = follow = away = false;
+  $('sheet').classList.remove('nav'); $('locate').textContent = '◎ My location';
   $('start').textContent = 'Start'; $('start').className = '';
   $('banner').classList.add('off'); $('top').classList.remove('off');
 }
@@ -398,6 +439,7 @@ $('start').onclick = () => {
   away = !real; ref = null;
   if (away && !pos) move(pt(nearest(map.getCenter().toArray())));
   nav = follow = true; spoken = '';
+  $('sheet').classList.add('nav');
   if (!away) testing = false;
   $('start').textContent = 'Exit'; $('start').className = 'exit';
   $('banner').classList.remove('off'); $('top').classList.add('off');
@@ -407,13 +449,12 @@ $('start').onclick = () => {
 };
 $('dest').onchange = () => { select($('dest').value); $('dest').blur(); };
 $('mode').onclick = () => { vehicle = !vehicle; $('mode').textContent = vehicle ? 'Vehicle' : 'Walk'; if (route.length) trip(); };
-$('mute').onclick = () => { sound = !sound; $('mute').textContent = sound ? 'Sound on' : 'Sound off'; if (sound) speak('Sound on'); else window.speechSynthesis?.cancel(); };
 $('locate').onclick = () => {
   if (testing && real) { testing = false; move(real); }
-  if (nav) follow = true;
+  if (nav) { follow = true; $('locate').textContent = '◎ My location'; }
   else if (shown) map.easeTo({center: shown, zoom: 18, pitch: 0});
 };
-map.on('dragstart', () => follow = false);
+map.on('dragstart', () => { follow = false; if (nav) $('locate').textContent = '▲ Re-centre'; });
 map.on('click', e => {
   if (nav) return;
   if ($('sheet').dataset.state !== 'route') {
