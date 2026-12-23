@@ -29,7 +29,7 @@ button:active{transform:scale(.92)}
 #sheet{left:0;right:0;bottom:0;border-radius:20px 20px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 #time{color:#202124;font-size:20px}
 #sheet{box-shadow:0 -4px 24px #0002}
-[data-state=home] button:not(#locate),[data-state=pick] #start,[data-state=pick] #mode,[data-state=pick] #mute,[data-state=route] #go,[data-state=route] #chips,[data-state=pick] #chips{display:none}
+[data-state=home] #start,[data-state=home] #mode,[data-state=home] #mute,[data-state=home] #go,[data-state=home] #back:not(.show),[data-state=pick] #start,[data-state=pick] #mode,[data-state=pick] #mute,[data-state=route] #go,[data-state=route] #chips,[data-state=pick] #chips{display:none}
 #chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0}
 #chips button{flex:none;width:118px;min-height:76px;background:linear-gradient(145deg,#f3f7ff,#dfe9fb);color:#0b2a5b;font-weight:600;font-size:13px;box-shadow:0 3px 0 #b9c9e8;border-radius:16px}
 #go{background:#1a73e8;color:#fff}
@@ -50,9 +50,9 @@ button:active{transform:scale(.92)}
 <div class="p" id="top"><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
 <div class="p off" id="banner" role="status"></div>
 <div class="p" id="sheet" data-state="home">
-<div id="time">Where do you want to go?</div>
-<div id="info">Tap a building in 3D, or pick one below.</div>
-<div id="chips"></div>
+<div id="time">Where are you now?</div>
+<div id="info">Tap your building or road, or pick below.</div>
+<div id="chips"><button id="gps">📍 Use my location</button></div>
 <button id="go">Directions</button><button id="back">Back</button>
 <button id="start">Start</button><button id="mode">Walk</button><button id="locate">◎ My location</button><button id="mute">Sound on</button>
 </div>
@@ -268,11 +268,36 @@ function trip() {
 }
 
 function move(c) {
-  if (goal && dist(goal, c) > 2) heading = bearing(goal, c);
+  if (!compass && goal && dist(goal, c) > 2) heading = bearing(goal, c);
   pos = goal = c;
   if (!shown) { shown = c; me.setLngLat(c).addTo(map); }
   plan();
 }
+
+// Point the arrow where the phone is facing
+let compass = false, asked = false;
+function orient(e) {
+  let h = e.webkitCompassHeading;
+  if (h === undefined) {
+    if (!e.absolute || e.alpha === null) return;
+    h = 360 - e.alpha;
+  }
+  compass = true;
+  heading = (h + (screen.orientation?.angle || 0)) % 360;
+}
+function startCompass() {
+  if (asked) return;
+  asked = true;
+  const listen = () => {
+    addEventListener('deviceorientationabsolute', orient);
+    addEventListener('deviceorientation', orient);
+  };
+  // iPhone asks for permission, and only after a tap
+  if (window.DeviceOrientationEvent?.requestPermission)
+    DeviceOrientationEvent.requestPermission().then(r => { if (r === 'granted') listen(); }).catch(() => asked = false);
+  else listen();
+}
+document.addEventListener('click', startCompass, true);
 
 let last, turn = 0;
 function frame(now) {
@@ -290,18 +315,38 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-let spin = false;
+let spin = false, origin = null;
+
+function near(c) {
+  return buildings.reduce((a, b) => dist(a.at, c) < dist(b.at, c) ? a : b).name;
+}
+function setOrigin(c, text) {
+  origin = text; goal = null; shown = null; move(c);
+  $('gps').style.display = 'none';
+  $('dest').value = '';
+  $('time').textContent = 'Where do you want to go?';
+  $('info').textContent = 'You are ' + text + '.';
+  $('back').classList.add('show');
+  map.easeTo({center: c, zoom: 16.8});
+}
+$('gps').onclick = () => {
+  if (!real) { $('info').textContent = 'No accurate campus location yet. Tap your building or road instead.'; return; }
+  testing = false;
+  const b = buildings.find(x => inside(real, x.f.geometry.type === 'Polygon' ? x.f.geometry.coordinates[0] : x.f.geometry.coordinates[0][0]));
+  setOrigin(real, b ? 'in ' + b.name : 'on a road near ' + near(real));
+};
 function paint(name) {
   map.setPaintProperty('blocks', 'fill-extrusion-color', ['case', ['==', ['get', 'name'], name], '#1a73e8', '#efe6d8']);
 }
 function select(name) {
   const b = buildings.find(x => x.name === name);
   if (!b || nav) return;
+  if (!origin) { testing = true; setOrigin(pt(nearest(b.at)), 'at ' + name); return; }
   target = b; follow = false; route = [];
   map.getSource('route').setData(set([]));
   $('sheet').dataset.state = 'pick';
   $('dest').value = $('time').textContent = name;
-  $('info').textContent = 'Tap Directions to see the way.';
+  $('info').textContent = 'You are ' + origin + '. Tap Directions.';
   paint(name);
   map.flyTo({center: b.at, zoom: 17.8, pitch: 62, padding: {top: 60, bottom: 160}, duration: 1800});
   map.once('moveend', () => spin = $('sheet').dataset.state === 'pick');
@@ -319,8 +364,11 @@ $('back').onclick = () => {
   paint('');
   $('sheet').dataset.state = 'home';
   $('dest').value = '';
-  $('time').textContent = 'Where do you want to go?';
-  $('info').textContent = 'Tap a building in 3D, or pick one below.';
+  $('back').classList.remove('show');
+  origin = null; testing = false; pos = goal = shown = null; me.remove();
+  $('gps').style.display = '';
+  $('time').textContent = 'Where are you now?';
+  $('info').textContent = 'Tap your building or road, or pick below.';
   map.easeTo({zoom: 16.3, pitch: 58, bearing: -20, padding: {top: 0, bottom: 100}});
 };
 map.on('mousedown', () => spin = false);
@@ -358,7 +406,9 @@ map.on('click', e => {
   if (nav) return;
   if ($('sheet').dataset.state !== 'route') {
     const hit = map.queryRenderedFeatures(e.point, {layers: ['blocks']})[0];
+    const c = e.lngLat.toArray();
     if (hit) select(hit.properties.name);
+    else if (!origin && dist(pt(nearest(c)), c) < 25) { testing = true; setOrigin(pt(nearest(c)), 'on a road near ' + near(c)); }
     return;
   }
   testing = true; goal = null; shown = null; move(e.lngLat.toArray()); });
