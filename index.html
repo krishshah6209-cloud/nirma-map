@@ -95,7 +95,7 @@ const set = c => ({type: 'FeatureCollection', features: c});
 
 const map = new maplibregl.Map({container: 'map', center: [72.544, 23.128], zoom: 16.5, pitch: 0, maxPitch: 78,
   attributionControl: {customAttribution: '© OpenStreetMap contributors'},
-  style: {version: 8, sources: {}, sky: {'sky-color': '#9ecbff', 'horizon-color': '#eef5ff', 'sky-horizon-blend': .7}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#e8eaed'}}]}});
+  style: {version: 8, sources: {}, sky: {'sky-color': '#9ecbff', 'horizon-color': '#eef5ff', 'sky-horizon-blend': .7}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#e3efdc'}}]}});
 
 const arrow = document.createElement('div');
 arrow.className = 'me dot';
@@ -156,7 +156,7 @@ map.on('load', async () => {
   const draw = (id, source, type, paint) => map.addLayer({id, source, type, paint, ...(type === 'line' && {layout: {'line-cap': 'round', 'line-join': 'round'}})});
   add('campus', {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [edge]}});
   add('paths', set(paths)); add('blocks', set(blocks)); add('route', set([]));
-  draw('ground', 'campus', 'fill', {'fill-color': '#e3efdc', 'fill-outline-color': '#9dbb91'});
+  draw('ground', 'campus', 'fill', {'fill-color': '#e3efdc'});
   const width = (a, b) => ['interpolate', ['exponential', 2], ['zoom'], 15, a, 20, b];
   draw('edges', 'paths', 'line', {'line-color': '#b7bec8', 'line-width': width(4, 32)});
   draw('roads', 'paths', 'line', {'line-color': '#ffffff', 'line-width': width(2.5, 26)});
@@ -170,7 +170,7 @@ map.on('load', async () => {
 
   const all = box(campus);
   map.fitBounds(all, {padding: {top: 80, bottom: 190, left: 10, right: 10}, duration: 0});
-  map.setMinZoom(map.getZoom() - .5);
+  map.setMinZoom(map.getZoom());
   setTimeout(() => { $('splash').classList.add('gone'); map.easeTo({pitch: 58, bearing: -20, duration: 2000}); }, 3800);
   declutter();
   map.on('move', declutter);
