@@ -170,8 +170,15 @@ map.on('load', async () => {
 
   const all = box(campus);
   map.fitBounds(all, {padding: {top: 80, bottom: 190, left: 10, right: 10}, duration: 0});
-  map.setMinZoom(map.getZoom());
-  setTimeout(() => { $('splash').classList.add('gone'); map.easeTo({pitch: 58, bearing: -20, duration: 2000}); }, 3800);
+  // Zoom until the campus covers the whole screen, and keep the view inside it
+  map.jumpTo({center: all.getCenter(), pitch: 0, padding: {top: 0, bottom: 0}});
+  const sw = map.project(all.getSouthWest()), ne = map.project(all.getNorthEast());
+  const cover = map.getZoom() + Math.log2(Math.max(innerWidth / (ne.x - sw.x), innerHeight / (sw.y - ne.y)));
+  map.jumpTo({zoom: cover});
+  map.setMinZoom(cover);
+  campusBox = all;
+  map.setMaxBounds(campusBox);
+  setTimeout(() => { $('splash').classList.add('gone'); map.easeTo({pitch: 45, duration: 2000}); }, 3800);
   declutter();
   map.on('move', declutter);
 
@@ -374,7 +381,7 @@ document.addEventListener('visibilitychange', () => {
 });
 navigator.serviceWorker?.register('sw.js').catch(() => {});
 
-let spin = false, origin = null;
+let campusBox = null, spin = false, origin = null;
 
 function near(c) {
   return buildings.reduce((a, b) => dist(a.at, c) < dist(b.at, c) ? a : b).name;
@@ -430,14 +437,15 @@ $('back').onclick = () => {
   $('gps').style.display = '';
   $('time').textContent = 'Where are you now?';
   $('info').textContent = 'Tap your building or road, or pick below.';
-  map.easeTo({zoom: 16.3, pitch: 58, bearing: -20, padding: {top: 0, bottom: 100}});
+  map.easeTo({center: campusBox.getCenter(), zoom: map.getMinZoom(), pitch: 45, bearing: 0, padding: {top: 0, bottom: 0}});
 };
 map.on('mousedown', () => spin = false);
 map.on('touchstart', () => spin = false);
 
 function stop() {
   nav = follow = away = false;
-  $('sheet').classList.remove('nav'); $('locate').textContent = '◎ My location';
+  $('sheet').classList.remove('nav');
+  if (campusBox) map.setMaxBounds(campusBox); $('locate').textContent = '◎ My location';
   $('start').textContent = 'Start'; $('start').className = '';
   $('banner').classList.add('off'); $('top').classList.remove('off');
 }
@@ -449,6 +457,7 @@ $('start').onclick = () => {
   if (away && !pos) move(pt(nearest(map.getCenter().toArray())));
   nav = follow = true;
   $('sheet').classList.add('nav');
+  map.setMaxBounds(null);
   if (!away) testing = false;
   $('start').textContent = 'Exit'; $('start').className = 'exit';
   $('banner').classList.remove('off'); $('top').classList.add('off');
