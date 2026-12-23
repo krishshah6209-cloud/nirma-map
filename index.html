@@ -2,119 +2,142 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nirma Campus Map</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <style>
-html,body,#map{height:100%;margin:0;font:16px system-ui,sans-serif}
-.box{position:fixed;left:10px;right:10px;max-width:420px;margin:auto;z-index:1000;background:#fff;color:#202124;border-radius:16px;box-shadow:0 2px 10px #0005}
-#search{top:10px}
-#dest{box-sizing:border-box;width:100%;border:0;background:none;padding:14px 18px;font-size:16px}
-#card{bottom:24px;padding:14px 18px}
-#status{margin:0 0 10px}
-button{margin-bottom:6px;border:0;border-radius:20px;padding:10px 16px;margin-right:8px;background:#1a73e8;color:#fff;font-size:15px}
-.leaflet-bottom{bottom:130px}
-.label{background:none;border:0;box-shadow:none;font-weight:600}
-.me{background:#1a73e8;border:3px solid #fff;border-radius:50%;box-shadow:0 0 6px #0006;animation:pulse 2s infinite}
-@keyframes pulse{0%{box-shadow:0 0 0 0 #1a73e8aa}100%{box-shadow:0 0 0 22px #1a73e800}}
-.flow{stroke-dasharray:1 16;animation:flow 1s linear infinite}
-@keyframes flow{to{stroke-dashoffset:-17}}
-.box{animation:in .4s ease-out}
-@keyframes in{from{opacity:0;transform:translateY(20px)}}
-button{transition:transform .15s}button:active{transform:scale(.93)}
-@media (prefers-reduced-motion:reduce){.me,.flow,.box{animation:none}}
+html,body,#map{height:100%;margin:0;font:16px system-ui,sans-serif;color:#202124}
+.p{position:fixed;left:10px;right:10px;max-width:440px;margin:auto;z-index:2;background:#fff;border-radius:18px;box-shadow:0 2px 10px #0004;transition:transform .35s,opacity .35s}
+.off{transform:translateY(-20px);opacity:0;pointer-events:none}
+#top{top:calc(10px + env(safe-area-inset-top))}
+#dest{box-sizing:border-box;width:100%;border:0;background:none;padding:15px 20px;font-size:16px}
+#banner{top:calc(10px + env(safe-area-inset-top));background:#0b5d50;color:#fff;padding:16px 20px;font-size:22px}
+#sheet{bottom:calc(14px + env(safe-area-inset-bottom));padding:14px 18px}
+#time{font-size:24px;color:#188038;font-weight:600}
+#info{margin:2px 0 10px;color:#5f6368}
+button{border:0;border-radius:22px;padding:11px 16px;margin:0 6px 4px 0;background:#e8f0fe;color:#1a56b0;font-size:15px;transition:transform .15s}
+button:active{transform:scale(.92)}
+#start{background:#1a73e8;color:#fff}
+#start.exit{background:#c5221f}
+.name{font-size:12px;font-weight:600;text-shadow:0 0 3px #fff,0 0 3px #fff;max-width:110px;text-align:center;pointer-events:none}
+.me{width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0006;display:grid;place-items:center}
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div class="box" id="search"><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
-<div class="box" id="card"><p id="status" role="status">Finding you…</p><button id="start">Start</button><button id="mode">Walk</button><button id="locate">My location</button><button id="clear">Clear route</button></div>
+<div class="p" id="top"><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
+<div class="p off" id="banner" role="status"></div>
+<div class="p" id="sheet">
+<div id="time">Nirma University</div>
+<div id="info">Search for a place, or tap the map to set where you are.</div>
+<button id="start">Start</button><button id="mode">Walk</button><button id="locate">Re-centre</button><button id="mute">Sound on</button>
+</div>
 <script>
-const map = L.map('map', {zoomControl: false}).setView([23.128, 72.544], 17);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
+const $ = id => document.getElementById(id);
+const key = c => c[0].toFixed(6) + ',' + c[1].toFixed(6);
+const pt = k => k.split(',').map(Number);
+const dist = (a, b) => Math.hypot((b[0]-a[0]) * 102400, (b[1]-a[1]) * 111320);
+const bearing = (a, b) => Math.atan2((b[0]-a[0]) * .92, b[1]-a[1]) * 180 / Math.PI;
+const line = c => ({type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: c}});
+const set = c => ({type: 'FeatureCollection', features: c});
 
-const buildings = [], nodes = {}, dest = document.getElementById('dest'), places = document.getElementById('places');
-const status = document.getElementById('status');
-let me = null, dot = null, route = null, testing = false, target = null, follow = true, navigating = false, vehicle = false, spoken = '';
+const map = new maplibregl.Map({container: 'map', center: [72.544, 23.128], zoom: 16.5, pitch: 45, maxPitch: 70,
+  attributionControl: {customAttribution: '© OpenStreetMap contributors'},
+  style: {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#dfe1e5'}}]}});
 
-const key = ([lng, lat]) => lat.toFixed(6) + ',' + lng.toFixed(6);
-const point = k => k.split(',').map(Number);
-const dist = (a, b) => map.distance(point(a), point(b));
+const arrow = document.createElement('div');
+arrow.className = 'me';
+arrow.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#1a56ff"><path d="M12 2 20 21 12 17 4 21Z"/></svg>';
+const me = new maplibregl.Marker({element: arrow, rotationAlignment: 'map', pitchAlignment: 'map'});
 
-fetch('campus.geojson', {cache: 'no-cache'}).then(r => r.json()).then(data => {
-  // The campus outline is the largest shape named Nirma University
-  const size = f => L.geoJSON(f).getBounds(), extent = b => (b.getEast() - b.getWest()) * (b.getNorth() - b.getSouth());
+const nodes = {}, buildings = [];
+let pos, goal, shown, heading = 0, target, route = [], nav = false, follow = false, testing = false, vehicle = false, sound = true, demo = false, spoken = '';
+
+map.on('load', async () => {
+  let data;
+  try { data = await (await fetch('campus.geojson', {cache: 'no-cache'})).json(); }
+  catch { $('info').textContent = 'Could not load campus.geojson.'; return; }
+  const points = f => f.geometry.coordinates.flat(Infinity).reduce((a, v, i, all) => i % 2 ? a : [...a, [v, all[i+1]]], []);
+  const box = f => points(f).reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds());
+  const extent = b => (b.getEast() - b.getWest()) * (b.getNorth() - b.getSouth());
   const campus = data.features
     .filter(f => /nirma university/i.test(f.properties.name || '') && !f.properties.highway && f.geometry.type !== 'Point')
-    .sort((a, b) => extent(size(b)) - extent(size(a)))[0];
-  if (campus) {
-    const g = campus.geometry, edge = g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates[0][0] : g.coordinates;
-    const shape = edge.map(([x, y]) => [y, x]), area = L.latLngBounds(shape);
-    L.polygon([[[-85, -180], [85, -180], [85, 180], [-85, 180]], shape],
-      {color: '#1a73e8', weight: 2, fillColor: '#e8eaed', fillOpacity: 1, interactive: false,
-       renderer: L.svg({padding: 2})}).addTo(map);
-    map.setMaxBounds(area.pad(0.1));
-    map.options.maxBoundsViscosity = 1;
-    map.setMinZoom(map.getBoundsZoom(area));
-    map.fitBounds(area);
-    follow = false;
-    const within = ([x, y]) => inside([y, x], edge);
-    data.features = data.features.flatMap(f => {
-      const g = f.geometry;
-      if (f === campus) return [];
-      if (g.type !== 'LineString') return [f];
-      const parts = [[]];
-      g.coordinates.forEach(c => within(c) ? parts.at(-1).push(c) : parts.push([]));
-      return parts.filter(p => p.length > 1).map(p => ({...f, geometry: {type: 'LineString', coordinates: p}}));
-    });
-  } else alert('Campus boundary is missing from campus.geojson');
-  L.geoJSON(data, {filter: f => f.geometry.type !== 'Point', style: f => f.geometry.type === 'LineString' ? {color: '#9aa0a6', weight: 2} : {color: '#1a73e8', weight: 1}}).addTo(map);
+    .sort((a, b) => extent(box(b)) - extent(box(a)))[0];
+  if (!campus) { $('info').textContent = 'Campus outline missing from campus.geojson.'; return; }
+  const edge = campus.geometry.type === 'LineString' ? campus.geometry.coordinates : campus.geometry.type === 'Polygon' ? campus.geometry.coordinates[0] : campus.geometry.coordinates[0][0];
+
+  const paths = [], blocks = [];
   for (const f of data.features) {
+    if (f === campus) continue;
     const g = f.geometry;
-    if ((g.type === 'Polygon' || g.type === 'MultiPolygon') && f.properties.name) {
-      const ring = g.type === 'Polygon' ? g.coordinates[0] : g.coordinates[0][0], layer = L.geoJSON(f);
-      const c = layer.getBounds().getCenter();
-      const b = {name: f.properties.name, ring, at: key([c.lng, c.lat])};
-      buildings.push(b);
-      places.append(new Option(b.name));
-      L.tooltip({permanent: true, direction: 'center', className: 'label'}).setLatLng(c).setContent(document.createTextNode(b.name)).addTo(map);
-    }
-    if (g.type === 'LineString') {
-      const fine = [g.coordinates[0]];
-      g.coordinates.slice(1).forEach((q, i) => {
-        const p = g.coordinates[i], n = Math.ceil(map.distance([p[1], p[0]], [q[1], q[0]]) / 8) || 1;
-        for (let j = 1; j < n; j++) fine.push([p[0]+(q[0]-p[0])*j/n, p[1]+(q[1]-p[1])*j/n]);
-        fine.push(q);
-      });
-      fine.map(key).forEach((k, i, all) => {
-        nodes[k] ||= new Set();
-        if (i) { nodes[k].add(all[i-1]); nodes[all[i-1]].add(k); }
-      });
+    if (g.type === 'LineString' && f.properties.highway) {
+      let part = [];
+      for (const c of [...g.coordinates, null]) {
+        if (c && inside(c, edge)) part.push(c);
+        else { if (part.length > 1) addPath(part, paths); part = []; }
+      }
+    } else if (/Polygon/.test(g.type) && f.properties.name) {
+      const c = box(f).getCenter().toArray();
+      if (!inside(c, edge)) continue;
+      blocks.push(f);
+      buildings.push({name: f.properties.name, at: c, f});
+      $('places').append(new Option(f.properties.name));
+      const label = document.createElement('div');
+      label.className = 'name'; label.textContent = f.properties.name;
+      new maplibregl.Marker({element: label}).setLngLat(c).addTo(map);
     }
   }
-  keepMainNetwork();
-  update();
-}).catch(() => status.textContent = 'Could not load campus.geojson. Check the file name.');
+  keepMain();
 
-function inside([lat, lng], ring) {
+  const add = (id, d) => map.addSource(id, {type: 'geojson', data: d});
+  const draw = (id, source, type, paint) => map.addLayer({id, source, type, paint, ...(type === 'line' && {layout: {'line-cap': 'round', 'line-join': 'round'}})});
+  add('campus', {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [edge]}});
+  add('paths', set(paths)); add('blocks', set(blocks)); add('route', set([]));
+  draw('ground', 'campus', 'fill', {'fill-color': '#f4f3ee'});
+  draw('roads', 'paths', 'line', {'line-color': '#aab4c3', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 15, 2, 20, 26]});
+  draw('route', 'route', 'line', {'line-color': '#3311cc', 'line-width': 9});
+  draw('blocks', 'blocks', 'fill-extrusion', {'fill-extrusion-color': '#d5d8de', 'fill-extrusion-height': 10, 'fill-extrusion-opacity': .85});
+
+  const all = box(campus);
+  map.fitBounds(all, {padding: 40, pitch: 45, duration: 1500});
+  const w = all.getEast() - all.getWest(), h = all.getNorth() - all.getSouth();
+  map.setMaxBounds([[all.getWest() - w, all.getSouth() - h], [all.getEast() + w, all.getNorth() + h]]);
+  map.setMinZoom(15);
+
+  navigator.geolocation.watchPosition(p => {
+    const c = [p.coords.longitude, p.coords.latitude];
+    if (testing) return;
+    if (p.coords.accuracy > 50) $('info').textContent = 'Weak location signal. Move into the open.';
+    else if (!inside(c, edge)) $('info').textContent = 'You are outside Nirma campus. Tap the map to preview.';
+    else move(c);
+  }, () => $('info').textContent = 'Location is off. Tap the map to set your position.', {enableHighAccuracy: true});
+});
+
+function inside([x, y], ring) {
   let hit = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [x1, y1] = ring[i], [x2, y2] = ring[j];
-    if ((y1 > lat) !== (y2 > lat) && lng < (x2-x1)*(lat-y1)/(y2-y1) + x1) hit = !hit;
+    const [a, b] = ring[i], [c, d] = ring[j];
+    if ((b > y) !== (d > y) && x < (c-a) * (y-b) / (d-b) + a) hit = !hit;
   }
   return hit;
 }
 
-const nearest = p => {
-  let best, d = Infinity;
-  for (const k in nodes) { const x = dist(k, p); if (x < d) { d = x; best = k; } }
-  return best;
-};
+function addPath(c, list) {
+  list.push(line(c));
+  const fine = [c[0]];
+  c.slice(1).forEach((q, i) => {
+    const p = c[i], n = Math.ceil(dist(p, q) / 6) || 1;
+    for (let j = 1; j < n; j++) fine.push([p[0] + (q[0]-p[0]) * j/n, p[1] + (q[1]-p[1]) * j/n]);
+    fine.push(q);
+  });
+  fine.map(key).forEach((k, i, a) => {
+    nodes[k] ||= new Set();
+    if (i) { nodes[k].add(a[i-1]); nodes[a[i-1]].add(k); }
+  });
+}
 
-// Ignore stray paths that do not join the main road network
-function keepMainNetwork() {
+function keepMain() {
   const seen = new Set();
   let main = new Set();
   for (const k in nodes) {
@@ -126,125 +149,129 @@ function keepMainNetwork() {
   for (const k in nodes) if (!main.has(k)) delete nodes[k];
 }
 
+const nearest = p => Object.keys(nodes).reduce((a, b) => dist(pt(a), p) < dist(pt(b), p) ? a : b);
+
 function shortest(start, end) {
   const best = {[start]: 0}, prev = {}, open = new Set([start]);
   while (open.size) {
     const u = [...open].reduce((a, b) => best[a] < best[b] ? a : b);
     open.delete(u);
-    if (u === end) {
-      const path = [u];
-      while (prev[path[0]]) path.unshift(prev[path[0]]);
-      return path;
-    }
+    if (u === end) break;
     for (const v of nodes[u]) {
-      const d = best[u] + dist(u, v);
+      const d = best[u] + dist(pt(u), pt(v));
       if (best[v] === undefined || d < best[v]) { best[v] = d; prev[v] = u; open.add(v); }
     }
   }
-}
-
-function update() {
-  if (!me) return;
-  const here = buildings.find(b => inside(point(me), b.ring));
-  let text = here ? 'You are in ' + here.name : 'You are outside';
-  if (route) route.remove();
-  route = null;
-  if (target && Object.keys(nodes).length) {
-    const path = shortest(nearest(me), nearest(target.at));
-    if (path) {
-      const full = [me, ...path];
-      const metres = full.slice(1).reduce((s, k, i) => s + dist(full[i], k), 0);
-      const line = full.map(point);
-      route = L.featureGroup([
-        L.polyline(line, {color: '#1a73e8', weight: 9, interactive: false}),
-        L.polyline(line, {color: '#fff', weight: 4, className: 'flow', interactive: false})
-      ]).addTo(map);
-      const info = target.name + ': ' + (metres / 1000).toFixed(2) + ' km, about ' + Math.max(1, Math.ceil(metres / (vehicle ? 250 : 75))) + (vehicle ? ' min by vehicle' : ' min walk');
-      text = (navigating ? guide(full, metres) : text) + '. ' + info;
-    } else text += '. No connected path to there yet';
-  }
-  status.textContent = text;
-}
-
-function bearing(a, b) {
-  const [y1, x1] = point(a), [y2, x2] = point(b);
-  return Math.atan2((x2 - x1) * Math.cos(y1 * Math.PI / 180), y2 - y1) * 180 / Math.PI;
+  const path = [end];
+  while (prev[path[0]]) path.unshift(prev[path[0]]);
+  return path.map(pt);
 }
 
 function say(words) {
   if (words === spoken) return;
   spoken = words;
-  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(words));
+  if (sound && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(words));
 }
 
-function guide(path, total) {
-  if (total < 25) { navigating = false; say('You have arrived'); return 'You have arrived'; }
-  let along = dist(path[0], path[1]);
-  for (let i = 2; i < path.length - 2; i++) {
-    along += dist(path[i-1], path[i]);
-    const turn = (bearing(path[i], path[i+2]) - bearing(path[i-2], path[i]) + 540) % 360 - 180;
-    if (Math.abs(turn) > 50) {
-      const side = turn > 0 ? 'right' : 'left';
-      if (along < 40) { say('Turn ' + side); return 'Turn ' + side + ' now'; }
-      say('Continue straight');
-      return 'In ' + Math.round(along / 10) * 10 + ' m, turn ' + side;
-    }
+function guide(left) {
+  if (left < 15) { stop(); say('You have arrived'); $('info').textContent = 'You have arrived'; return; }
+  let text = '↑ Continue to destination', words = 'Continue to your destination', along = 0;
+  for (let i = 1; i < route.length - 2; i++) {
+    along += dist(route[i-1], route[i]);
+    if (i < 2) continue;
+    const turn = (bearing(route[i], route[i+2]) - bearing(route[i-2], route[i]) + 540) % 360 - 180;
+    if (Math.abs(turn) < 50) continue;
+    const side = turn > 0 ? 'right' : 'left', icon = turn > 0 ? '↱ ' : '↰ ';
+    words = along < 30 ? 'Turn ' + side : 'Continue straight';
+    text = icon + (along < 30 ? 'Turn ' + side : 'In ' + Math.round(along / 10) * 10 + ' m, turn ' + side);
+    break;
   }
-  say('Continue to your destination');
-  return 'Continue to your destination';
+  $('banner').textContent = text;
+  say(words);
 }
 
-function setMe(lat, lng) {
-  me = key([lng, lat]);
-  if (!dot) dot = L.marker([lat, lng], {icon: L.divIcon({className: 'me', iconSize: [18, 18]})}).addTo(map);
-  dot.setLatLng([lat, lng]);
-  if (follow && !map._animatingZoom && map.getBounds().pad(1).contains([lat, lng])) map.panTo([lat, lng]);
-  update();
+function plan() {
+  if (!target || !pos) return;
+  route = [pos, ...shortest(nearest(pos), nearest(target.at))];
+  trip();
 }
 
-navigator.geolocation.watchPosition(
-  p => {
-    if (testing) return;
-    const {latitude, longitude, accuracy} = p.coords;
-    if (accuracy > 50) { status.textContent = 'Weak location (within ' + Math.round(accuracy) + ' m). Move into the open.'; return; }
-    setMe(latitude, longitude);
-  },
-  () => status.textContent = 'Location is off. Tap the map to set your position.',
-  {enableHighAccuracy: true});
-map.on('dragstart', () => follow = false);
-map.on('click', e => { testing = true; follow = false; setMe(e.latlng.lat, e.latlng.lng); });
-dest.onchange = () => {
-  target = buildings.find(b => b.name === dest.value) || null;
-  follow = false;
-  dest.blur();
-  update();
-  if (route) map.flyToBounds(route.getBounds(), {padding: [60, 140]});
-  else if (target) map.flyTo(point(target.at), 18);
-};
-document.getElementById('locate').onclick = () => {
-  testing = false; follow = true;
-  navigator.geolocation.getCurrentPosition(p => setMe(p.coords.latitude, p.coords.longitude),
-    () => status.textContent = 'Location is off. Allow it in your browser.');
-};
-document.getElementById('start').onclick = () => {
-  if (!target) { status.textContent = 'Search for a place first.'; return; }
-  navigating = true; follow = true; spoken = '';
+function trip() {
+  map.getSource('route').setData(line(route));
+  const m = route.slice(1).reduce((s, c, i) => s + dist(route[i], c), 0);
+  const min = Math.max(1, Math.ceil(m / (vehicle ? 250 : 75)));
+  $('time').textContent = min + ' min ' + (vehicle ? 'by vehicle' : 'walk');
+  $('info').textContent = (m / 1000).toFixed(2) + ' km, arrive ' + new Date(Date.now() + min * 60000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) + '. ' + target.name;
+  if (nav) guide(m);
+}
+
+function move(c) {
+  if (goal && dist(goal, c) > 2) heading = bearing(goal, c);
+  pos = goal = c;
+  if (!shown) { shown = c; me.setLngLat(c).addTo(map); }
+  plan();
+}
+
+let last, turn = 0;
+function frame(now) {
+  const dt = Math.min((now - (last || now)) / 1000, .1);
+  last = now;
+  if (demo && route.length > 1) {
+    let step = (vehicle ? 12 : 6) * dt;
+    while (route.length > 1 && step >= dist(route[0], route[1])) { step -= dist(route[0], route[1]); route.shift(); }
+    if (route.length > 1) {
+      const [a, b] = route, f = step / dist(a, b);
+      route[0] = [a[0] + (b[0]-a[0]) * f, a[1] + (b[1]-a[1]) * f];
+      heading = bearing(route[0], route[Math.min(2, route.length - 1)]);
+    }
+    pos = goal = route[0];
+    trip();
+  }
+  if (shown && goal) {
+    const k = 1 - Math.exp(-6 * dt);
+    shown = [shown[0] + (goal[0]-shown[0]) * k, shown[1] + (goal[1]-shown[1]) * k];
+    turn += ((heading - turn + 540) % 360 - 180) * k;
+    me.setLngLat(shown).setRotation(turn);
+    if (follow) map.jumpTo({center: shown, bearing: turn, pitch: 60, zoom: 18.5, padding: {top: innerHeight * .35}});
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function stop() {
+  nav = follow = demo = false;
+  $('start').textContent = 'Start'; $('start').className = '';
+  $('banner').classList.add('off'); $('top').classList.remove('off');
+}
+
+$('start').onclick = () => {
+  if (nav) { stop(); map.easeTo({bearing: 0, pitch: 45, zoom: 17, padding: {top: 0}}); return; }
+  if (!target || !pos) { $('info').textContent = target ? 'Tap the map to set where you are.' : 'Search for a place first.'; return; }
+  nav = follow = true; demo = testing; spoken = '';
+  $('start').textContent = 'Exit'; $('start').className = 'exit';
+  $('banner').classList.remove('off'); $('top').classList.add('off');
   say('Starting navigation');
-  if (me) { map.flyTo(point(me), 19); update(); }
+  plan();
   navigator.wakeLock?.request('screen').catch(() => {});
 };
-document.getElementById('mode').onclick = e => {
-  vehicle = !vehicle;
-  e.target.textContent = vehicle ? 'Vehicle' : 'Walk';
-  update();
+$('dest').onchange = () => {
+  target = buildings.find(b => b.name === $('dest').value);
+  $('dest').blur();
+  if (!target) return;
+  follow = false;
+  map.flyTo({center: target.at, zoom: 17.8, pitch: 55, duration: 1800});
+  $('time').textContent = target.name;
+  plan();
 };
-document.getElementById('clear').onclick = () => {
-  navigating = false;
-  target = null; dest.value = '';
-  if (route) route.remove();
-  route = null;
-  if (me) update();
+$('mode').onclick = () => { vehicle = !vehicle; $('mode').textContent = vehicle ? 'Vehicle' : 'Walk'; if (route.length) trip(); };
+$('mute').onclick = () => { sound = !sound; $('mute').textContent = sound ? 'Sound on' : 'Sound off'; if (!sound) window.speechSynthesis?.cancel(); };
+$('locate').onclick = () => {
+  if (testing) { testing = demo = false; }
+  if (nav) follow = true;
+  else if (shown) map.easeTo({center: shown, zoom: 18, pitch: 55});
 };
+map.on('dragstart', () => follow = false);
+map.on('click', e => { if (nav) return; testing = true; goal = null; shown = null; move(e.lngLat.toArray()); });
 </script>
 </body>
 </html>
