@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NirmaWay</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#0b2a5b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
@@ -232,7 +234,16 @@ function shortest(start, end) {
 function say(words) {
   if (words === spoken) return;
   spoken = words;
-  if (sound && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(words));
+  if (sound) speak(words);
+}
+
+function speak(words) {
+  if (!window.speechSynthesis) { $('info').textContent = 'This browser has no voice support. Try Chrome or Safari.'; return; }
+  const voice = new SpeechSynthesisUtterance(words);
+  voice.lang = 'en-IN';
+  speechSynthesis.cancel();
+  speechSynthesis.resume();
+  speechSynthesis.speak(voice);
 }
 
 function guide(left) {
@@ -314,6 +325,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 let spin = false, origin = null;
 
@@ -395,7 +407,7 @@ $('start').onclick = () => {
 };
 $('dest').onchange = () => { select($('dest').value); $('dest').blur(); };
 $('mode').onclick = () => { vehicle = !vehicle; $('mode').textContent = vehicle ? 'Vehicle' : 'Walk'; if (route.length) trip(); };
-$('mute').onclick = () => { sound = !sound; $('mute').textContent = sound ? 'Sound on' : 'Sound off'; if (!sound) window.speechSynthesis?.cancel(); };
+$('mute').onclick = () => { sound = !sound; $('mute').textContent = sound ? 'Sound on' : 'Sound off'; if (sound) speak('Sound on'); else window.speechSynthesis?.cancel(); };
 $('locate').onclick = () => {
   if (testing && real) { testing = false; move(real); }
   if (nav) follow = true;
