@@ -146,6 +146,7 @@ map.on('load', async () => {
       const label = document.createElement('div');
       label.className = 'name'; const full = f.properties.name, part = (full.match(/\(([^)]*)\)/) || [])[1];
       label.style.setProperty('--dot', dot);
+      label.dataset.full = f.properties.name;
       label.textContent = /Institute of Technology/i.test(full) && part ? part : full.replace(/\(.*?\)/g, '').replace('Institute of ', '').replace(', Nirma', '').trim();
       new maplibregl.Marker({element: label}).setLngLat(c).addTo(map);
     }
@@ -368,9 +369,9 @@ function frame(now) {
     me.setLngLat(shown).setRotation(turn);
     arrow.classList.toggle('dot', !nav && !compass);
     if (follow) {
-      const e = 1 - Math.exp(-4 * dt), mc = map.getCenter(), mix = (a, b) => a + (b - a) * e;
+      const e = 1 - Math.exp(-2.5 * dt), mc = map.getCenter(), mix = (a, b) => a + (b - a) * e;
       map.jumpTo({center: [mix(mc.lng, shown[0]), mix(mc.lat, shown[1])], bearing: map.getBearing() + ((turn - map.getBearing() + 540) % 360 - 180) * e,
-        pitch: mix(map.getPitch(), 73), zoom: mix(map.getZoom(), 19.6), padding: {top: innerHeight * .45, bottom: 0}});
+        pitch: mix(map.getPitch(), 62), zoom: mix(map.getZoom(), 18.9), padding: {top: innerHeight * .45, bottom: 0}});
     }
   }
   requestAnimationFrame(frame);
@@ -442,7 +443,22 @@ $('back').onclick = () => {
 map.on('mousedown', () => spin = false);
 map.on('touchstart', () => spin = false);
 
+// While navigating: flat see-through buildings, route on top, only the destination labelled
+function clearView(on) {
+  const h = on ? 2 : ['get', 'h'];
+  map.setPaintProperty('blocks', 'fill-extrusion-height', h);
+  map.setPaintProperty('roofs', 'fill-extrusion-base', h);
+  map.setPaintProperty('roofs', 'fill-extrusion-height', on ? 2.3 : ['+', ['get', 'h'], 1.2]);
+  for (const id of ['blocks', 'roofs']) map.setPaintProperty(id, 'fill-extrusion-opacity', on ? .45 : 1);
+  if (on) { map.moveLayer('routeEdge'); map.moveLayer('route'); }
+  else { map.moveLayer('routeEdge', 'footing'); map.moveLayer('route', 'footing'); }
+  for (const el of document.querySelectorAll('.name'))
+    el.style.display = !on || el.dataset.full === target?.name ? '' : 'none';
+  if (!on) declutter();
+}
+
 function stop() {
+  if (nav) clearView(false);
   nav = follow = away = false;
   $('sheet').classList.remove('nav');
   if (campusBox) map.setMaxBounds(campusBox); $('locate').textContent = '◎ My location';
@@ -458,6 +474,7 @@ $('start').onclick = () => {
   nav = follow = true;
   $('sheet').classList.add('nav');
   map.setMaxBounds(null);
+  clearView(true);
   if (!away) testing = false;
   $('start').textContent = 'Exit'; $('start').className = 'exit';
   $('banner').classList.remove('off'); $('top').classList.add('off');
