@@ -59,7 +59,7 @@ arrow.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#1a56ff
 const me = new maplibregl.Marker({element: arrow, rotationAlignment: 'map', pitchAlignment: 'map'});
 
 const nodes = {}, buildings = [];
-let pos, goal, shown, heading = 0, target, route = [], nav = false, follow = false, testing = false, vehicle = false, sound = true, real = null, spoken = '';
+let pos, goal, shown, heading = 0, target, route = [], nav = false, follow = false, testing = false, vehicle = false, sound = true, real = null, ref = null, away = false, spoken = '';
 
 map.on('load', async () => {
   let data;
@@ -119,11 +119,20 @@ map.on('load', async () => {
 
   navigator.geolocation.watchPosition(p => {
     const c = [p.coords.longitude, p.coords.latitude];
-    real = p.coords.accuracy <= 50 && inside(c, edge) ? c : null;
-    if (testing) return;
-    if (p.coords.accuracy > 50) $('info').textContent = 'Weak location signal. Move into the open.';
-    else if (!inside(c, edge)) $('info').textContent = 'You are outside Nirma campus. Tap the map to preview.';
-    else move(c);
+    const acc = p.coords.accuracy, on = inside(c, edge);
+    real = acc <= 30 && on ? snap(c) : null;
+    if (acc > 30) { $('info').textContent = 'Weak GPS (within ' + Math.round(acc) + ' m). Move into the open.'; return; }
+    if (away) {
+      // Off campus: apply your real movement to the chosen start point
+      if (!ref) ref = c;
+      else if (dist(ref, c) > Math.max(5, acc * .7)) {
+        const next = [pos[0] + c[0] - ref[0], pos[1] + c[1] - ref[1]];
+        ref = c;
+        if (inside(next, edge)) move(next);
+      }
+    } else if (on && !testing) {
+      if (!pos || dist(pos, real) > 3) move(real);
+    }
   }, () => $('info').textContent = 'Location is off. Tap the map to set your position.', {enableHighAccuracy: true});
 });
 
@@ -137,6 +146,12 @@ function declutter() {
     if (hit) el.style.visibility = 'hidden';
     else used.push(r);
   }
+}
+
+// Keep GPS readings on the road when they are close to one
+function snap(c) {
+  const p = pt(nearest(c));
+  return dist(p, c) < 12 ? p : c;
 }
 
 function inside([x, y], ring) {
@@ -253,7 +268,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 function stop() {
-  nav = follow = false;
+  nav = follow = away = false;
   $('start').textContent = 'Start'; $('start').className = '';
   $('banner').classList.add('off'); $('top').classList.remove('off');
 }
@@ -261,12 +276,14 @@ function stop() {
 $('start').onclick = () => {
   if (nav) { stop(); map.easeTo({bearing: 0, pitch: 0, zoom: 17, padding: {top: 0}}); return; }
   if (!target) { $('info').textContent = 'Search for a place first.'; return; }
-  if (!real) { $('info').textContent = 'This is a preview. Live navigation starts when your location is inside Nirma campus.'; return; }
-  testing = false; nav = follow = true; spoken = '';
+  away = !real; ref = null;
+  if (away && !pos) move(pt(nearest(map.getCenter().toArray())));
+  nav = follow = true; spoken = '';
+  if (!away) testing = false;
   $('start').textContent = 'Exit'; $('start').className = 'exit';
   $('banner').classList.remove('off'); $('top').classList.add('off');
   say('Starting navigation');
-  move(real);
+  move(real || pos);
   navigator.wakeLock?.request('screen').catch(() => {});
 };
 $('dest').onchange = () => {
