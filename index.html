@@ -70,10 +70,28 @@ button{font-weight:600;background:#eef2f8;color:var(--ink)}
 #chips button{width:128px;background:#fff;border:1px solid #e3e7ee;box-shadow:0 2px 6px #17233c14;text-align:left;line-height:1.3}
 .name{display:flex;align-items:center;gap:5px;max-width:150px;background:#fffffff0;border-radius:14px;padding:3px 9px 3px 5px;box-shadow:0 1px 5px #17233c33;text-shadow:none;color:var(--ink);white-space:nowrap}
 .name::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--dot,#1967d2)}
+.p{background:#ffffffee;backdrop-filter:blur(18px);box-shadow:0 8px 30px #0f172a14;border:1px solid #0f172a0d}
+#top{border-radius:16px}
+#banner{background:#0f172a;border-radius:18px}
+#sheet{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));border-radius:24px;padding:22px 20px 16px}
+#time{font-size:19px;font-weight:600}
+#info{color:#64748b;font-size:14px}
+button{border-radius:12px;background:#f1f5f9;font-size:14px}
+#go,#start{background:#0f172a;box-shadow:none}
+#chips{scrollbar-width:none}
+#chips button{min-height:56px;background:#f8fafc;border:0;box-shadow:none;border-radius:14px;font-weight:500}
+#locate,#gpsinfo{box-shadow:0 4px 14px #0f172a1f}
+.name{font-weight:500;box-shadow:0 2px 8px #0f172a1a}
+#splash img{box-shadow:0 20px 50px #0f172a26;animation:none;opacity:0}
+#splash h1{font-weight:700;letter-spacing:-1px;animation:none;opacity:0}
+#splash.play img{opacity:1;animation:spinin 1.8s cubic-bezier(.2,.8,.25,1) both}
+#splash.play h1{opacity:1;animation:fade 1s 1.8s both}
+#enter{position:absolute;bottom:12%;background:#0f172a;color:#fff;border-radius:30px;padding:14px 34px}
+#splash.play #enter{display:none}
 </style>
 </head>
 <body>
-<div id="splash"><img src="icon-512.png" alt=""><h1>Nirma<span>Way</span></h1></div>
+<div id="splash"><img src="icon-512.png" alt=""><h1>Nirma<span>Way</span></h1><button id="enter">Tap to start</button></div>
 <div id="map"></div>
 <div class="p" id="top"><img src="icon-192.png" alt=""><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
 <div class="p off" id="banner" role="status"></div>
@@ -179,7 +197,7 @@ map.on('load', async () => {
   map.setMinZoom(cover);
   campusBox = all;
   map.setMaxBounds(campusBox);
-  setTimeout(() => { $('splash').classList.add('gone'); map.easeTo({pitch: 45, duration: 2000}); }, 3800);
+  ready = true;
   declutter();
   map.on('move', declutter);
 
@@ -380,9 +398,40 @@ requestAnimationFrame(frame);
 document.addEventListener('visibilitychange', () => {
   if (nav && !document.hidden) navigator.wakeLock?.request('screen').catch(() => {});
 });
+// Intro: one tap unlocks sound, then logo, name, swoosh and map
+function swoosh(audio) {
+  const length = .9, buffer = audio.createBuffer(1, audio.sampleRate * length, audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain(), t = audio.currentTime;
+  source.buffer = buffer;
+  filter.type = 'bandpass'; filter.Q.value = 1.2;
+  filter.frequency.setValueAtTime(250, t); filter.frequency.exponentialRampToValueAtTime(3500, t + length);
+  gain.gain.setValueAtTime(.001, t); gain.gain.exponentialRampToValueAtTime(.5, t + .45); gain.gain.exponentialRampToValueAtTime(.001, t + length);
+  source.connect(filter).connect(gain).connect(audio.destination);
+  source.start();
+}
+function voice(words, volume) {
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(words);
+  u.lang = 'en-IN'; u.volume = volume; u.rate = .9;
+  speechSynthesis.speak(u);
+}
+$('enter').onclick = () => {
+  const Audio = window.AudioContext || window.webkitAudioContext, audio = Audio && new Audio();
+  audio?.resume();
+  voice(' ', 0);
+  $('splash').classList.add('play');
+  setTimeout(() => voice('Nirma Way', 1), 1900);
+  setTimeout(() => {
+    if (audio) swoosh(audio);
+    $('splash').classList.add('gone');
+    if (ready) map.easeTo({pitch: 45, duration: 2000});
+  }, 3600);
+};
 navigator.serviceWorker?.register('sw.js').catch(() => {});
 
-let campusBox = null, spin = false, origin = null;
+let ready = false, campusBox = null, spin = false, origin = null;
 
 function near(c) {
   return buildings.reduce((a, b) => dist(a.at, c) < dist(b.at, c) ? a : b).name;
