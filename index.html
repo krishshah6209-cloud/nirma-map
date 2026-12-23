@@ -35,13 +35,13 @@ button:active{transform:scale(.92)}
 #chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0}
 #chips button{flex:none;width:118px;min-height:76px;background:linear-gradient(145deg,#f3f7ff,#dfe9fb);color:#0b2a5b;font-weight:600;font-size:13px;box-shadow:0 3px 0 #b9c9e8;border-radius:16px}
 #go{background:#1a73e8;color:#fff}
-#splash{position:fixed;inset:0;z-index:9;display:grid;place-content:center;text-align:center;color:#fff;background:radial-gradient(circle at 50% 40%,#1d4f9e,#07183a);transition:opacity .7s,visibility .7s}
+#splash{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff;perspective:900px;transition:opacity .7s,visibility .7s}
 #splash.gone{opacity:0;visibility:hidden}
-#splash svg{width:84px;margin:auto;animation:drop 1s cubic-bezier(.3,1.6,.5,1) both}
-#splash h1{margin:14px 0 4px;font-size:42px;animation:rise .8s .5s both}
-#splash p{margin:0;letter-spacing:2px;animation:rise .8s .9s both}
-@keyframes drop{from{opacity:0;transform:translateY(-140px) rotateY(360deg)}}
-@keyframes rise{from{opacity:0;transform:translateY(24px)}}
+#splash img{width:min(56vw,240px);border-radius:18%;box-shadow:0 14px 40px #0b2a5b55;animation:spinin 1.8s cubic-bezier(.2,.8,.25,1) both}
+#splash h1{margin:24px 0 0;font:800 46px system-ui,sans-serif;color:#0b2a5b;animation:fade 1s 1.8s both}
+#splash h1 span{color:#f26522}
+@keyframes spinin{from{opacity:0;transform:scale(.05) rotate(-1080deg)}25%{opacity:1}}
+@keyframes fade{from{opacity:0;transform:translateY(12px)}}
 #locate{position:absolute;right:12px;top:-56px;margin:0;background:#fff;box-shadow:0 2px 8px #0004}
 .name{color:#3c4043;font-size:11px;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff}
 #banner{display:flex;align-items:center;gap:16px;background:#00695c;font-weight:500}
@@ -59,7 +59,7 @@ button:active{transform:scale(.92)}
 </style>
 </head>
 <body>
-<div id="splash"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2a8 8 0 0 0-8 8c0 6 8 12 8 12s8-6 8-12a8 8 0 0 0-8-8Zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z"/></svg><h1>NirmaWay</h1><p>Nirma University Campus Map</p></div>
+<div id="splash"><img src="icon-512.png" alt=""><h1>Nirma<span>Way</span></h1></div>
 <div id="map"></div>
 <div class="p" id="top"><input id="dest" list="places" placeholder="Search Nirma campus" aria-label="Search"><datalist id="places"></datalist></div>
 <div class="p off" id="banner" role="status"></div>
@@ -147,7 +147,7 @@ map.on('load', async () => {
   const all = box(campus);
   map.fitBounds(all, {padding: {top: 80, bottom: 190, left: 10, right: 10}, duration: 0});
   map.setMinZoom(map.getZoom() - .5);
-  setTimeout(() => { $('splash').classList.add('gone'); map.easeTo({pitch: 58, bearing: -20, duration: 2000}); }, 2200);
+  setTimeout(() => { $('splash').classList.add('gone'); map.easeTo({pitch: 58, bearing: -20, duration: 2000}); }, 3800);
   declutter();
   map.on('move', declutter);
 
