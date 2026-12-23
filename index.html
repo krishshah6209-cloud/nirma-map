@@ -89,7 +89,7 @@ arrow.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="#1a56ff
 const me = new maplibregl.Marker({element: arrow, rotationAlignment: 'map', pitchAlignment: 'map'});
 
 const nodes = {}, buildings = [];
-let pos, goal, shown, heading = 0, target, route = [], nav = false, follow = false, testing = false, vehicle = false, sound = true, real = null, ref = null, away = false, spoken = '';
+let pos, goal, shown, heading = 0, target, route = [], nav = false, follow = false, testing = false, vehicle = false, real = null, ref = null, away = false;
 
 map.on('load', async () => {
   let data;
@@ -263,36 +263,19 @@ function shortest(start, end) {
   return path.map(pt);
 }
 
-function say(words) {
-  if (words === spoken) return;
-  spoken = words;
-  if (sound) speak(words);
-}
-
-function speak(words) {
-  if (!window.speechSynthesis) { $('info').textContent = 'This browser has no voice support. Try Chrome or Safari.'; return; }
-  const voice = new SpeechSynthesisUtterance(words);
-  voice.lang = 'en-IN';
-  speechSynthesis.cancel();
-  speechSynthesis.resume();
-  speechSynthesis.speak(voice);
-}
-
 function guide(left) {
-  if (left < 15) { stop(); say('You have arrived'); $('info').textContent = 'You have arrived'; return; }
-  let text = '↑ Continue to destination', words = 'Continue to your destination', along = 0;
+  if (left < 15) { stop(); $('info').textContent = 'You have arrived'; return; }
+  let text = '↑ Continue to destination', along = 0;
   for (let i = 1; i < route.length - 2; i++) {
     along += dist(route[i-1], route[i]);
     if (i < 2) continue;
     const turn = (bearing(route[i], route[i+2]) - bearing(route[i-2], route[i]) + 540) % 360 - 180;
     if (Math.abs(turn) < 50) continue;
     const side = turn > 0 ? 'right' : 'left', icon = turn > 0 ? '↱ ' : '↰ ';
-    words = along < 30 ? 'Turn ' + side : 'Continue straight';
     text = icon + (along < 30 ? 'Turn ' + side : 'In ' + Math.round(along / 10) * 10 + ' m, turn ' + side);
     break;
   }
   $('banner').innerHTML = '<b>' + text[0] + '</b><span>' + text.slice(2) + '</span>';
-  say(words);
 }
 
 function plan() {
@@ -438,12 +421,11 @@ $('start').onclick = () => {
   if (!target) { $('info').textContent = 'Search for a place first.'; return; }
   away = !real; ref = null;
   if (away && !pos) move(pt(nearest(map.getCenter().toArray())));
-  nav = follow = true; spoken = '';
+  nav = follow = true;
   $('sheet').classList.add('nav');
   if (!away) testing = false;
   $('start').textContent = 'Exit'; $('start').className = 'exit';
   $('banner').classList.remove('off'); $('top').classList.add('off');
-  say('Starting navigation');
   move(real || pos);
   navigator.wakeLock?.request('screen').catch(() => {});
 };
